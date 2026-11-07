@@ -1,0 +1,49 @@
+/* Agent states in the vertical tab list. A tab's color (data-tc on its row) is the plugin's state
+   color. The row keeps Tern's own look and its colored dot, and gets a slim bar in that color; the
+   active row is tinted in it, and a working agent's dot pulses, beside Tern's own shimmering
+   label. */
+
+.tn-vt .nav-row[data-tc='orange'],
+.tn-vt .nav-row[data-tc='red'],
+.tn-vt .nav-row[data-tc='green'],
+.tn-vt .nav-row[data-tc='blue'],
+.tn-vt .nav-row[data-tc='purple'] {
+	position: relative;
+
+	&::before {
+		content: '';
+		position: absolute;
+		left: 3px;
+		top: 9px;
+		bottom: 9px;
+		width: 3px;
+		border-radius: 2px;
+		background: var(--tc);
+		pointer-events: none;
+	}
+
+	/* Tern's drop target and multi-pick highlights win over the tint. */
+	&.on:not(.drop):not(.picked) {
+		background: rgb(from var(--tc) r g b/10%);
+	}
+}
+
+.tn-vt .nav-row[data-tc='blue'] .tn-tc {
+	animation: agentTabsPulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.tn-vt .nav-row[data-tc='blue'] .tn-tc {
+		animation: none;
+	}
+}
+
+@keyframes agentTabsPulse {
+	0%,
+	100% {
+		box-shadow: 0 0 0 0 rgb(from var(--tc) r g b/50%);
+	}
+	50% {
+		box-shadow: 0 0 0 4px rgb(from var(--tc) r g b/0%);
+	}
+}

@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+- a finished turn's green no longer sticks after you read it when a second Tern window is open: windows share unread turns, and a window no longer prunes the colors and marks of tabs only another window shows (those colors then read as yours and never cleared)
+- with two windows open, a tab no longer loses its color to a window that still shows the color before the last change (working blue turning finished green): one of the plugin's colors on a tab it colored stays the plugin's, and windows no longer overwrite each other's color records
+- a turn that ends on an agent another window focuses no longer flashes green in this one
+- parking an agent no longer clears its 나중에 mark and unread turn, or drops it from the counts, jumps and picker
+- `⌘⌥⇧A` reaches every agent in the most urgent state instead of going back and forth between two, and says so when the only one is the agent you are on
+- a blip with no work seen before it (omp titling a session) no longer counts as a finished turn, and a turn read right as it ended no longer comes back unread
+- closing a tab or block removes its color, mark and unread record at once, also while a remote host is away
+- turning the colors off also clears tabs that come into sight later (a host reconnecting)
+- an agent with an empty title shows as "agent" in the picker
+- the working pulse stops with Reduce Motion on, and Tern's drop and multi-pick highlights show over the active row's tint
+
+### Features
+- the vertical tab list marks an agent's row with a slim bar in its state color beside Tern's dot and tints the active tab in it; a working agent's dot pulses, and working agents now color their tab blue
+- each status-line count jumps to the next agent in its own state (palette `에이전트: … 에이전트로`), walking through all of them when pressed again
+- the look-later key does what `⌘L` does outside an agent (a browser's address field, a code view's or SQLite block's own `⌘L`), so `⌘L` can be remapped to it; presses within 400 ms count once, since a remapped key can arrive several times per press
+
 ## [0.1.0] - 2026-11-05
 
 ### Features

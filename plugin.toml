@@ -5,3 +5,4 @@ version = "0.1.0"
 description = "Colors every session's tabs by their agents' state in Tern's tab list, and jumps to the agents that need you."
 icon = "app-omp"
 window = "window.luau"
+styles = ["tabs.css"]

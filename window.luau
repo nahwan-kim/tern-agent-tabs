@@ -10,13 +10,14 @@ local agents = require("./agents")
 local MOBILE = tern.runtime.os == "ios" or tern.runtime.os == "android"
 local POLL_MS = 1000
 
--- A tab takes the color of its most urgent agent needing you, then purple for one marked to look at
--- later. Working agents leave it uncolored: Tern's own tab icon already shows work, and a color
--- only for what needs you stands out more.
-local COLOR: { [agents.State]: TabColor } = { waiting = "orange", failed = "red", done = "green" }
-local RANK: { [agents.State]: number } = { waiting = 1, failed = 2, done = 3 }
+-- A tab takes the color of its most urgent agent: orange 답변 필요, red 실패, green 완료, blue 작업 중,
+-- then purple for one marked to look at later. `tabs.css` gives a row in one of these colors a
+-- slim bar in it, tints the active row and pulses a working agent's dot.
+local COLOR: { [agents.State]: TabColor } = { waiting = "orange", failed = "red", done = "green", working = "blue" }
+local RANK: { [agents.State]: number } = { waiting = 1, failed = 2, done = 3, working = 4 }
 local LATER_COLOR: TabColor = "purple"
-local LATER_RANK = 4
+local LATER_RANK = 5
+local OUR_COLORS: { [string]: boolean } = { orange = true, red = true, green = true, blue = true, purple = true }
 
 local scheduled = false
 local status_segments: { StatusSegment }? = nil
@@ -34,92 +35,116 @@ local function set_status(snap: agents.Snapshot)
 	status_key = key
 	local segs: { StatusSegment } = {}
 	if snap.waiting > 0 then
-		table.insert(segs, { text = "답변 " .. snap.waiting, icon = "help", tone = "warn", command = "plugin.agent-tabs.attention" })
+		table.insert(segs, { text = "답변 " .. snap.waiting, icon = "help", tone = "warn", command = "plugin.agent-tabs.jump_waiting" })
 	end
 	if snap.failed > 0 then
-		table.insert(segs, { text = "실패 " .. snap.failed, icon = "x-circle", tone = "error", command = "plugin.agent-tabs.attention" })
+		table.insert(segs, { text = "실패 " .. snap.failed, icon = "x-circle", tone = "error", command = "plugin.agent-tabs.jump_failed" })
 	end
 	if snap.done > 0 then
-		table.insert(segs, { text = "완료 " .. snap.done, icon = "check", tone = "ok", command = "plugin.agent-tabs.attention" })
+		table.insert(segs, { text = "완료 " .. snap.done, icon = "check", tone = "ok", command = "plugin.agent-tabs.jump_done" })
 	end
 	if snap.working > 0 then
-		table.insert(segs, { text = "작업 " .. snap.working, icon = "activity", tone = "accent", command = "plugin.agent-tabs.switch" })
+		table.insert(segs, { text = "작업 " .. snap.working, icon = "activity", tone = "accent", command = "plugin.agent-tabs.jump_working" })
 	end
 	if snap.later > 0 then
-		table.insert(segs, { text = "나중에 " .. snap.later, icon = "clock", tone = "muted", command = "plugin.agent-tabs.switch" })
+		table.insert(segs, { text = "나중에 " .. snap.later, icon = "clock", tone = "muted", command = "plugin.agent-tabs.jump_later" })
 	end
 	status_segments = if #segs > 0 then segs else nil
 	tern.chrome.refresh()
 end
 
--- Colors this plugin set, by tab id. A tab whose color is not one of these is the user's and is
--- left alone.
+-- Colors this plugin set, by tab id. Every window's VM shares this map.
 local function painted(): { [string]: TabColor }
 	local p = tern.kv.get("painted")
 	return if type(p) == "table" then p :: any else {}
 end
 
-local function clean(value: any): any
-	return if value == tern.json.null then nil else value
+-- Tabs this VM has seen. Another window shows other sessions, so an entry for a tab missing here
+-- goes only if this VM saw that tab; pruning every unseen tab would wipe the other windows'
+-- entries, and their colors would then read as the user's and never clear.
+local known_tabs: { [string]: boolean } = {}
+
+local function clean(value: TabColor?): TabColor?
+	return if (value :: any) == tern.json.null then nil else value
 end
 
--- Gives every tab this window sees its most urgent agent's color (none when `snap` is nil). While
--- a remote host is not connected its tabs are out of sight and keep their entries, so their colors
--- are still known as ours when they come back; once every host is connected, an unseen tab is a
--- closed one and its entry goes. Writes the map only when it changed.
-local function paint(cx: WindowCx, snap: agents.Snapshot?)
+-- Writes `changes` (tab id -> color, false to drop) into the shared map, read again first so a
+-- write by another window since this pass started is kept.
+local function save_painted(changes: { [string]: TabColor | false })
+	if next(changes) == nil then
+		return
+	end
+	local m = painted()
+	for id, c in changes do
+		m[id] = if c == false then nil else c
+	end
+	tern.kv.set("painted", m)
+end
+
+-- Gives every tab this window sees its most urgent agent's color, or none when `on` is false.
+-- A tab is ours while it has no color, or one of our colors where we gave it one: another window
+-- may have repainted it and the new color not reached this one yet, so a color we gave it before
+-- is still ours. Any other color is the user's, and the tab is left alone. While a remote host is
+-- not connected its tabs are out of sight and keep their entries, so their colors are still known
+-- as ours when they come back; once every host is connected, a tab this VM saw and no longer sees
+-- is a closed one and its entry goes.
+local function paint(cx: WindowCx, snap: agents.Snapshot?, on: boolean)
 	local want: { [number]: TabColor } = {}
-	if snap then
+	if snap and on then
 		local best: { [number]: number } = {}
 		for _, r in snap.rows do
+			local tab = r.tab
 			local rank = RANK[r.state] or (if r.later then LATER_RANK else nil)
-			if rank and rank < (best[r.tab] or math.huge) then
-				best[r.tab] = rank
-				want[r.tab] = COLOR[r.state] or LATER_COLOR
+			if tab and rank and rank < (best[tab] or math.huge) then
+				best[tab] = rank
+				want[tab] = COLOR[r.state] or LATER_COLOR
 			end
 		end
 	end
 	local mine = painted()
+	local changes: { [string]: TabColor | false } = {}
 	local seen: { [string]: boolean } = {}
-	local changed = false
-	for _, t in cx.session:tabs() do
+	for _, t in if snap then snap.tabs else cx.session:tabs() do
 		local id = format.id(t.id)
 		seen[id] = true
-		local cur: TabColor? = clean(t.color)
+		local cur = clean(t.color)
 		local ours = mine[id]
-		local w: TabColor? = if cur == nil or cur == ours then want[t.id] else nil
-		if (cur == nil or cur == ours) and cur ~= w then
+		local owned = cur == nil or (ours ~= nil and OUR_COLORS[cur :: string] == true)
+		local w: TabColor? = if owned then want[t.id] else nil
+		if owned and cur ~= w then
 			cx.layout:color_tab(t.id, w)
 		end
 		if ours ~= w then
-			mine[id] = w
-			changed = true
+			changes[id] = w or false
 		end
 	end
 	if snap and snap.complete then
-		for id in mine do
+		for id in known_tabs do
 			if not seen[id] then
-				mine[id] = nil
-				changed = true
+				known_tabs[id] = nil
+				if mine[id] ~= nil then
+					changes[id] = false
+				end
 			end
 		end
 	end
-	if changed then
-		tern.kv.set("painted", mine)
+	for id in seen do
+		known_tabs[id] = true
 	end
+	save_painted(changes)
 end
 
 local function refresh(cx: WindowCx)
-	if MOBILE then
-		return
-	end
 	local snap = agents.snapshot(cx)
 	if not snap then
 		return
 	end
 	set_status(snap)
 	if enabled() then
-		paint(cx, snap)
+		paint(cx, snap, true)
+	elseif next(painted()) ~= nil then
+		-- Turned off: tabs that came into sight since (a host reconnected) lose our colors too.
+		paint(cx, snap, false)
 	end
 end
 
@@ -144,7 +169,7 @@ local function schedule()
 end
 
 local function go(cx: WindowCx, row: agents.Row)
-	if cx.sessions:current().id ~= row.session then
+	if row.session and cx.sessions:current().id ~= row.session then
 		cx.sessions:switch(row.session)
 	end
 	cx.layout:focus(row.pane)
@@ -182,9 +207,10 @@ local function pick(cx: WindowCx, snap: agents.Snapshot)
 	end)
 	local items: { PickItem } = {}
 	for _, r in ordered do
+		local where = if r.session then snap.sessions[r.session] else "숨긴 칸"
 		table.insert(items, {
 			label = r.title,
-			detail = (if r.later then "나중에 · " else "") .. WORD[r.state] .. " · " .. (snap.sessions[r.session] or ""),
+			detail = (if r.later then "나중에 · " else "") .. WORD[r.state] .. " · " .. (where or ""),
 			icon = if r.later then "clock" else ICON[r.state],
 			current = r.pane == snap.current,
 			pane = format.id(r.pane),
@@ -207,6 +233,16 @@ local function pick(cx: WindowCx, snap: agents.Snapshot)
 		end)
 end
 
+-- The row of the focused agent, if the focused block is one.
+local function current_row(snap: agents.Snapshot): agents.Row?
+	for _, r in snap.rows do
+		if r.pane == snap.current then
+			return r
+		end
+	end
+	return nil
+end
+
 tern.command({
 	id = "attention",
 	title = "에이전트: 다음 확인할 에이전트로",
@@ -214,14 +250,60 @@ tern.command({
 	keys = { "cmd+alt+shift+a" },
 	run = function(cx)
 		local snap = agents.snapshot(cx)
-		local row = if snap then agents.next_attention(snap, snap.current) else nil
+		if not snap then
+			cx:toast("error", "에이전트 목록을 읽지 못했어요")
+			return
+		end
+		local row = agents.next_attention(snap, snap.current)
+		local here = current_row(snap)
 		if row then
 			go(cx, row)
+		elseif here and agents.attention_rank(here.state) then
+			cx:toast("info", "지금 보는 에이전트 말고는 확인할 에이전트가 없어요")
 		else
 			cx:toast("info", "확인할 에이전트가 없어요")
 		end
 	end,
 })
+
+-- One jump per state, for the status line's counts: each goes to the next agent in its state
+-- after the focused one, so pressing it again walks through all of them.
+local JUMPS: { { id: string, title: string, icon: string, none: string, want: (agents.Row) -> boolean } } = {
+	{ id = "jump_waiting", title = "답변 기다리는 에이전트로", icon = "help", none = "답변 기다리는",
+		want = function(r) return r.state == "waiting" end },
+	{ id = "jump_failed", title = "실패한 에이전트로", icon = "x-circle", none = "실패한",
+		want = function(r) return r.state == "failed" end },
+	{ id = "jump_done", title = "완료된 에이전트로", icon = "check", none = "완료된",
+		want = function(r) return r.state == "done" end },
+	{ id = "jump_working", title = "작업 중인 에이전트로", icon = "activity", none = "작업 중인",
+		want = function(r) return r.state == "working" end },
+	{ id = "jump_later", title = "나중에 확인할 에이전트로", icon = "clock", none = "나중에 확인할",
+		want = function(r) return r.later end },
+}
+
+for _, j in JUMPS do
+	tern.command({
+		id = j.id,
+		title = "에이전트: " .. j.title,
+		icon = j.icon,
+		run = function(cx)
+			local snap = agents.snapshot(cx)
+			if not snap then
+				cx:toast("error", "에이전트 목록을 읽지 못했어요")
+				return
+			end
+			local row = agents.next_where(snap, snap.current, j.want)
+			local here = current_row(snap)
+			if row then
+				go(cx, row)
+			elseif here and j.want(here) then
+				cx:toast("info", "지금 보는 에이전트 말고는 " .. j.none .. " 에이전트가 없어요")
+			else
+				cx:toast("info", j.none .. " 에이전트가 없어요")
+			end
+		end,
+	})
+end
 
 tern.command({
 	id = "switch",
@@ -238,20 +320,62 @@ tern.command({
 	end,
 })
 
+-- The later key can take ⌘L's place (Karabiner turning ⌘L into ⌘⌥⇧L while Tern is frontmost).
+-- Outside an agent, ⌘L then still does what it does there: a browser block focuses its address
+-- field, and a code view or SQLite block runs its own ⌘L actions, read from the keymap in effect.
+local REMAPPED = "cmd+l"
+local VIEW_PREFIX: { [string]: string } = {
+	file = "editor.", database = "sqlite.", notebook = "notebook.", canvas = "canvas.", board = "board.", git = "git.",
+}
+
+local function pass_through(cx: WindowCx, info: PaneInfo?): boolean
+	local kind = info and info.kind
+	if kind == "browser" then
+		cx:command("focus_address")
+		return true
+	end
+	local prefix = if kind then VIEW_PREFIX[kind] else nil
+	if not prefix then
+		return false
+	end
+	local ran = false
+	for _, name in cx.actions:keys()[REMAPPED] or {} do
+		if string.sub(name, 1, #prefix) == prefix then
+			ran = true
+			local ok, err = pcall(function()
+				cx:action(name)
+			end)
+			if not ok then
+				tern.log.warn("⌘L action failed:", name, err)
+			end
+		end
+	end
+	return ran
+end
+
+-- A remapped key can arrive several times for one press; presses this close together count once,
+-- or a mark would toggle straight back.
+local LATER_DEBOUNCE_MS = 400
+local last_later = -math.huge
+
 tern.command({
 	id = "later",
 	title = "에이전트: 나중에 확인 표시/해제",
 	icon = "clock",
 	keys = { "cmd+alt+shift+l" },
 	run = function(cx)
-		local focused = cx.session:focused()
-		local snap = agents.snapshot(cx)
-		local row: agents.Row? = nil
-		for _, r in if snap then snap.rows else {} do
-			if r.pane == focused then
-				row = r
-			end
+		local now = tern.now()
+		if now - last_later < LATER_DEBOUNCE_MS then
+			return
 		end
+		last_later = now
+		local focused = cx.session:focused()
+		local info = if focused then cx.session:pane(focused) else nil
+		if not (info and info.kind == "agent") and pass_through(cx, info) then
+			return
+		end
+		local snap = agents.snapshot(cx)
+		local row = if snap then current_row(snap) else nil
 		if not row then
 			cx:toast("info", "에이전트 칸에서 실행해 주세요")
 			return
@@ -269,6 +393,9 @@ tern.command({
 	id = "toggle",
 	title = "에이전트: 탭 상태 색 끄기/켜기",
 	icon = "palette",
+	available = function()
+		return not MOBILE
+	end,
 	run = function(cx)
 		if MOBILE then
 			return
@@ -276,9 +403,11 @@ tern.command({
 		local on = tern.kv.get("enabled") == false
 		tern.kv.set("enabled", on)
 		if on then
+			cx:toast("success", "탭 상태 색을 켰어요")
 			schedule()
 		else
-			paint(cx, nil)
+			paint(cx, nil, false)
+			cx:toast("info", "탭 상태 색을 껐어요")
 		end
 	end,
 })
@@ -287,30 +416,47 @@ tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
 	return status_segments
 end)
 
-tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
-	agents.note_state(ev.pane, ev.old, ev.new, cx.session:focused())
-	schedule()
-end)
-
-tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
-	agents.note_finished(ev.pane, ev.result, cx.session:focused())
-	schedule()
-end)
-
-for _, name in { "focus", "tab_created", "tab_closed", "pane_created", "pane_closed", "title", "session_ended" } do
-	tern.on(name, function(_ev: any, _cx: WindowCx)
+if not MOBILE then
+	tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
+		agents.note_state(ev.pane, ev.old, ev.new, cx.session:focused())
 		schedule()
 	end)
-end
 
-tern.on("window_start", function(_cx: WindowCx)
-	schedule()
-end)
+	tern.on("agent_finished", function(ev: AgentFinishedEvent, cx: WindowCx)
+		agents.note_finished(ev.pane, ev.result, cx.session:focused())
+		schedule()
+	end)
 
-local function poll(cx: WindowCx?)
-	tern.timer(POLL_MS, poll)
-	if cx then
-		safe_refresh(cx)
+	-- This window closed them: their entries go now, even while a host is away.
+	tern.on("pane_closed", function(ev: PaneEvent, _cx: WindowCx)
+		agents.forget(ev.pane)
+		schedule()
+	end)
+
+	tern.on("tab_closed", function(ev: TabEvent, _cx: WindowCx)
+		local id = format.id(ev.tab)
+		known_tabs[id] = nil
+		if painted()[id] ~= nil then
+			save_painted({ [id] = false })
+		end
+		schedule()
+	end)
+
+	for _, name in { "focus", "tab_created", "pane_created", "title", "session_ended" } do
+		tern.on(name, function(_ev: any, _cx: WindowCx)
+			schedule()
+		end)
 	end
+
+	tern.on("window_start", function(_cx: WindowCx)
+		schedule()
+	end)
+
+	local function poll(cx: WindowCx?)
+		tern.timer(POLL_MS, poll)
+		if cx then
+			safe_refresh(cx)
+		end
+	end
+	tern.timer(200, poll)
 end
-tern.timer(200, poll)

@@ -10,8 +10,9 @@ export type State = "waiting" | "failed" | "done" | "working" | "idle" | "exited
 
 export type Row = {
 	pane: number,
-	tab: number,
-	session: number,
+	-- Nil for a parked agent (in its session's deck, still running): it has no tab to color.
+	tab: number?,
+	session: number?,
 	title: string,
 	state: State,
 	-- Marked by the user to look at later; stays until they unmark it or the agent closes.
@@ -22,6 +23,8 @@ export type Snapshot = {
 	rows: { Row },
 	-- Session id -> "name" or "name · host" for sessions on a remote host.
 	sessions: { [number]: string },
+	-- This window's tabs, as `cx.session:tabs()` gave them.
+	tabs: { TabInfo },
 	-- Every attached host is connected, so this window sees every tab there is.
 	complete: boolean,
 	waiting: number,
@@ -32,16 +35,90 @@ export type Snapshot = {
 	current: number?,
 }
 
--- Turns that ended while their pane was not focused, until the pane is focused.
-local unread: { [number]: "done" | "failed" } = {}
--- Each agent's raw state at the previous snapshot, to catch turns that ended between events.
+-- Turns that ended while their pane was not focused, until the pane is focused, by pane id. Kept
+-- in kv, which every window's VM shares: a turn read in one window is read in all of them, or the
+-- other windows would paint its tab again.
+local function unread_map(): { [string]: "done" | "failed" }
+	local m = tern.kv.get("unread")
+	return if type(m) == "table" then m :: any else {}
+end
+
+local function set_unread(pane: number, state: ("done" | "failed")?)
+	local m = unread_map()
+	local id = format.id(pane)
+	if m[id] ~= state then
+		m[id] = state
+		tern.kv.set("unread", m)
+	end
+end
+
+local function is_unread(pane: number): boolean
+	return unread_map()[format.id(pane)] ~= nil
+end
+
+-- The pane each window focuses, by window key, so a turn that ends on a pane another window shows
+-- is read there, not unread here. A window rewrites its entry when its focus moves and at least
+-- every HEARTBEAT_S; an entry older than STALE_S is a closed window's. A window behind others
+-- still counts: its focused pane is the one it shows when brought forward.
+local HEARTBEAT_S = 10
+local STALE_S = 30
+type FocusEntry = { pane: string?, at: number }
+
+local function focus_map(): { [string]: FocusEntry }
+	local m = tern.kv.get("focus")
+	return if type(m) == "table" then m :: any else {}
+end
+
+local function note_window_focus(window: string, pane: number?)
+	local m = focus_map()
+	local key = "w" .. window
+	local id = if pane then format.id(pane) else nil
+	local now = os.time()
+	local e = m[key]
+	if e and e.pane == id and now - e.at < HEARTBEAT_S then
+		return
+	end
+	m[key] = { pane = id, at = now }
+	for k, v in m do
+		if now - v.at >= STALE_S then
+			m[k] = nil
+		end
+	end
+	tern.kv.set("focus", m)
+end
+
+-- Whether `pane` is focused here (`focused`) or in another open window.
+local function in_view(pane: number, focused: number?): boolean
+	if pane == focused then
+		return true
+	end
+	local id = format.id(pane)
+	local now = os.time()
+	for _, e in focus_map() do
+		if e.pane == id and now - e.at < STALE_S then
+			return true
+		end
+	end
+	return false
+end
+
+-- Agent panes this VM has seen. Another window sees other tabs, so a pane missing here is closed
+-- only if this VM saw it before; pruning everything unseen would wipe the other windows' entries.
+local known: { [number]: boolean } = {}
+-- Each agent's raw state at the previous look, to catch turns that ended between events.
 local raw_prev: { [number]: string } = {}
--- When each working agent started its current stretch of work, and how long its last one ran.
--- One end arrives up to three times (agent_state, agent_finished, the poll); all read the same length.
+-- When each working agent started its current stretch of work, and how long its last one ran and
+-- when it ended. One end arrives up to three times (agent_state, agent_finished, the poll) within
+-- END_WINDOW_MS, and all of them read the same length.
 local working_since: { [number]: number } = {}
-local last_work_ms: { [number]: number } = {}
+local last_work: { [number]: { ms: number, ended: number } } = {}
+local END_WINDOW_MS = 2500
 -- Work shorter than this is a blip (omp titling a session after a turn), not a turn to report.
 local MIN_TURN_MS = 2000
+-- Until the first snapshot, this VM has watched no work start, so an end with no start seen is a
+-- turn (the plugin loaded mid-turn). After it, the poll sees any work that runs for a second, so
+-- an end with no start seen was too short to be a turn.
+local primed = false
 
 local ATTENTION: { [State]: number } = { waiting = 1, failed = 2, done = 3 }
 
@@ -66,61 +143,91 @@ function agents.toggle_later(pane: number): boolean
 end
 
 function agents.note_focus(pane: number)
-	unread[pane] = nil
+	set_unread(pane, nil)
+end
+
+-- `pane` closed: its unread turn, its mark and its timing go.
+function agents.forget(pane: number)
+	local id = format.id(pane)
+	local unread = unread_map()
+	if unread[id] then
+		unread[id] = nil
+		tern.kv.set("unread", unread)
+	end
+	local marks = later_marks()
+	if marks[id] then
+		marks[id] = nil
+		tern.kv.set("later", marks)
+	end
+	known[pane] = nil
+	raw_prev[pane] = nil
+	working_since[pane] = nil
+	last_work[pane] = nil
 end
 
 local function started(pane: number, now: number)
 	if working_since[pane] == nil then
 		working_since[pane] = now
-		last_work_ms[pane] = nil
+		last_work[pane] = nil
 	end
 end
 
 local function stopped(pane: number, now: number)
 	local since = working_since[pane]
 	if since then
-		last_work_ms[pane] = now - since
+		last_work[pane] = { ms = now - since, ended = now }
 		working_since[pane] = nil
 	end
 end
 
--- Whether the work that ended (or is ending) on `pane` ran long enough to be a turn. Work whose
--- start was never seen (the plugin loaded mid-turn) counts as a turn.
+-- Whether the work that ended (or is ending) on `pane` ran long enough to be a turn.
 local function was_turn(pane: number, now: number): boolean
 	local since = working_since[pane]
-	local ms = if since then now - since else last_work_ms[pane]
-	return ms == nil or ms >= MIN_TURN_MS
+	if since then
+		return now - since >= MIN_TURN_MS
+	end
+	local last = last_work[pane]
+	if last and now - last.ended < END_WINDOW_MS then
+		return last.ms >= MIN_TURN_MS
+	end
+	return not primed
 end
 
 function agents.note_finished(pane: number, result: string, focused: number?)
+	if result == "closed" then
+		agents.forget(pane)
+		return
+	end
 	local now = tern.now()
 	local turn = was_turn(pane, now)
 	stopped(pane, now)
-	if pane == focused then
+	if in_view(pane, focused) then
 		return
 	end
 	if result == "failed" then
-		unread[pane] = "failed"
+		set_unread(pane, "failed")
 	elseif result == "done" and turn then
-		unread[pane] = "done"
+		set_unread(pane, "done")
 	end
 end
 
 -- An agent that went from working to idle finished a turn, even when no finish event arrived.
 -- A finished turn stays unread until its pane is focused: a new turn does not clear it.
 function agents.note_state(pane: number, old: string?, new: string, focused: number?)
+	raw_prev[pane] = new
 	local now = tern.now()
 	if new == "working" then
 		started(pane, now)
 		return
 	end
+	local turn = was_turn(pane, now)
 	stopped(pane, now)
-	if old == "working" and new == "idle" and was_turn(pane, now) and pane ~= focused and unread[pane] == nil then
-		unread[pane] = "done"
+	if old == "working" and new == "idle" and turn and not is_unread(pane) and not in_view(pane, focused) then
+		set_unread(pane, "done")
 	end
 end
 
-local function derive(raw: string, pane: number): State
+local function derive(raw: string, unread: { [string]: "done" | "failed" }, pane: number): State
 	if raw == "waiting_input" then
 		return "waiting"
 	elseif raw == "working" then
@@ -128,7 +235,7 @@ local function derive(raw: string, pane: number): State
 	elseif raw == "exited" then
 		return "exited"
 	end
-	return unread[pane] or "idle"
+	return unread[format.id(pane)] or "idle"
 end
 
 -- Nil when the agent list can't be read (a host mid-reconnect): callers keep what they showed,
@@ -141,16 +248,18 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 		return nil
 	end
 	local focused = cx.session:focused()
+	note_window_focus(cx:window_key(), focused)
 	if focused then
-		unread[focused] = nil
+		set_unread(focused, nil)
 	end
 
 	local panes: { [number]: PaneInfo } = {}
 	for _, p in cx.session:panes() do
 		panes[p.pane] = p
 	end
+	local tabs = cx.session:tabs()
 	local session_of: { [number]: number } = {}
-	for _, t in cx.session:tabs() do
+	for _, t in tabs do
 		session_of[t.id] = t.session
 	end
 	local hosts: { [number]: string } = {}
@@ -167,33 +276,37 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 		end
 	end
 	local snap: Snapshot = {
-		rows = {}, sessions = {}, complete = complete,
+		rows = {}, sessions = {}, tabs = tabs, complete = complete,
 		waiting = 0, working = 0, done = 0, failed = 0, later = 0, current = focused,
 	}
 	for _, s in cx.sessions:list() do
-		local host = hosts[(s :: any).host]
+		local host = hosts[s.host]
 		snap.sessions[s.id] = if host then s.name .. " · " .. host else s.name
 	end
 
-	local marks = later_marks()
+	-- Every listed agent is alive, parked ones included. Raw states go first: a transition can
+	-- mark a turn unread, which the rows below read.
 	local alive: { [number]: boolean } = {}
 	for _, a in list do
+		alive[a.pane] = true
+		if panes[a.pane] and raw_prev[a.pane] ~= a.state then
+			agents.note_state(a.pane, raw_prev[a.pane], a.state, focused)
+		end
+	end
+
+	local unread = unread_map()
+	local marks = later_marks()
+	for _, a in list do
 		local info = panes[a.pane]
-		local tab = info and info.tab
-		local session = if tab then session_of[tab] else nil
-		if info and tab and session then
-			alive[a.pane] = true
-			if raw_prev[a.pane] ~= a.state then
-				agents.note_state(a.pane, raw_prev[a.pane], a.state, focused)
-			end
-			raw_prev[a.pane] = a.state
-			local state = derive(a.state, a.pane)
+		if info then
+			local tab = info.tab
+			local state = derive(a.state, unread, a.pane)
 			local is_later = marks[format.id(a.pane)] == true
 			table.insert(snap.rows, {
 				pane = a.pane,
 				tab = tab,
-				session = session,
-				title = info.title or "agent",
+				session = if tab then session_of[tab] else nil,
+				title = if info.title ~= "" then info.title else "agent",
 				state = state,
 				later = is_later,
 			})
@@ -215,41 +328,81 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 		if not alive[pane] then
 			raw_prev[pane] = nil
 			working_since[pane] = nil
-			last_work_ms[pane] = nil
+			last_work[pane] = nil
 		end
 	end
-	for pane in unread do
-		if not alive[pane] then
-			unread[pane] = nil
-		end
-	end
-	-- A mark outlives a host's reconnect; once every host is connected, an unseen agent has closed.
+	-- Kv entries outlive a host's reconnect; once every host is connected, an agent this VM saw
+	-- and no longer sees has closed.
 	if complete then
-		local pruned = false
-		for id in marks do
-			if not alive[tonumber(id) :: number] then
-				marks[id] = nil
-				pruned = true
+		local gone: { [string]: boolean } = {}
+		for pane in known do
+			if not alive[pane] then
+				gone[format.id(pane)] = true
+				known[pane] = nil
 			end
 		end
-		if pruned then
-			tern.kv.set("later", marks)
+		if next(gone) then
+			local pruned_unread, pruned_marks = false, false
+			for id in gone do
+				if unread[id] then
+					unread[id] = nil
+					pruned_unread = true
+				end
+				if marks[id] then
+					marks[id] = nil
+					pruned_marks = true
+				end
+			end
+			if pruned_unread then
+				tern.kv.set("unread", unread)
+			end
+			if pruned_marks then
+				tern.kv.set("later", marks)
+			end
 		end
 	end
+	for pane in alive do
+		known[pane] = true
+	end
+	primed = true
 	return snap
 end
 
--- The next agent needing the user after `from` (waiting first, then failed, then finished).
-function agents.next_attention(snap: Snapshot, from: number?): Row?
+-- The next row after `from` in Tern's order, wrapping around, among those `rank` ranks: the lowest
+-- rank wins, ties go to the nearest after `from`, and `from` itself is never the answer.
+local function next_after(snap: Snapshot, from: number?, rank: (Row) -> number?): Row?
+	local n = #snap.rows
+	local start = 0
+	for i, r in snap.rows do
+		if r.pane == from then
+			start = i
+			break
+		end
+	end
 	local best: Row? = nil
 	local best_rank = math.huge
-	for _, r in snap.rows do
-		local rank = ATTENTION[r.state]
-		if rank and r.pane ~= from and rank < best_rank then
-			best, best_rank = r, rank
+	for step = 1, n do
+		local r = snap.rows[(start + step - 1) % n + 1]
+		local k = rank(r)
+		if k and r.pane ~= from and k < best_rank then
+			best, best_rank = r, k
 		end
 	end
 	return best
+end
+
+-- The next agent needing the user after `from`: waiting first, then failed, then finished.
+function agents.next_attention(snap: Snapshot, from: number?): Row?
+	return next_after(snap, from, function(r: Row): number?
+		return ATTENTION[r.state]
+	end)
+end
+
+-- The next agent after `from` that `want` picks.
+function agents.next_where(snap: Snapshot, from: number?, want: (Row) -> boolean): Row?
+	return next_after(snap, from, function(r: Row): number?
+		return if want(r) then 1 else nil
+	end)
 end
 
 return agents
