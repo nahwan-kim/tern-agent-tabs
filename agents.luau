@@ -25,6 +25,8 @@ export type Snapshot = {
 	sessions: { [number]: string },
 	-- This window's tabs, as `cx.session:tabs()` gave them.
 	tabs: { TabInfo },
+	-- This window's panes by id, as `cx.session:panes()` gave them, parked ones included.
+	panes: { [number]: PaneInfo },
 	-- Every attached host is connected, so this window sees every tab there is.
 	complete: boolean,
 	waiting: number,
@@ -276,7 +278,7 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 		end
 	end
 	local snap: Snapshot = {
-		rows = {}, sessions = {}, tabs = tabs, complete = complete,
+		rows = {}, sessions = {}, tabs = tabs, panes = panes, complete = complete,
 		waiting = 0, working = 0, done = 0, failed = 0, later = 0, current = focused,
 	}
 	for _, s in cx.sessions:list() do

@@ -47,3 +47,32 @@
 		box-shadow: 0 0 0 4px rgb(from var(--tc) r g b/0%);
 	}
 }
+
+/* Each tab's folder under its title. Tern's row has one line, so window.luau gives the glyph layer
+   of the first chip of a tab's icon (`.tn-dk-g`; Tern's own ::before and ::after on the chip are its
+   working gloss and state dot) its folder as content, and here the row grows (over `#sidebar`'s
+   30px), its title moves up and the folder sits under it in Tern's subtitle look (`.tt .sub`). The
+   glyph layer covers the chip, which is centered in the row: `left` reaches the title's start,
+   `width` stops before the row's dot and close button. */
+#sidebar .tn-vt .nav-row {
+	height: 38px;
+
+	/* The label stays a centered box; its bottom margin lifts its text 6px. */
+	.lbl {
+		margin-bottom: 12px;
+	}
+
+	.tn-dk-c.d0 .tn-dk-g::after {
+		position: absolute;
+		left: calc(100% + 11.5px);
+		top: calc(50% + 3px);
+		width: calc(var(--vt-w) - 84px);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		text-align: left;
+		font: 11px/13px var(--mono);
+		color: var(--t3);
+		pointer-events: none;
+	}
+}

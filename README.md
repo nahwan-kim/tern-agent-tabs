@@ -31,6 +31,10 @@ A tab color you set yourself is yours: the plugin only changes tabs that have no
 on a tab it colored. Tab colors are session state, so other windows and the phone app show them too. The bar
 goes by color, so a tab you color orange, red, green, blue or purple yourself gets it too.
 
+Under each tab's title the list shows the folder its focused block works in (the last part of the path, `~` for
+home), for remote hosts' tabs too. Tern's row has a single line, so the plugin adds it with CSS keyed on each
+block (`tabs.css` and a `folders` sheet it keeps up to date) and makes the rows a little taller.
+
 ## Using it
 
 | Action | Effect |
@@ -64,10 +68,10 @@ plugin set otherwise stay on the tabs.
 
 | File | Holds |
 | --- | --- |
-| `window.luau` | Wiring: events, commands, tab painting, status line, the picker |
+| `window.luau` | Wiring: events, commands, tab painting, folder lines, status line, the picker |
 | `agents.luau` | The agent model: derived states, unread finished turns, later marks |
-| `format.luau` | Exact ids |
-| `tabs.css` | The vertical tab list's state bar, active tint and working pulse |
+| `format.luau` | Exact ids, block ids as Tern's markup writes them, folder names |
+| `tabs.css` | The vertical tab list's state bar, active tint, working pulse and folder line |
 
 For type checking, `tern plugin types .` writes `tern.d.luau` (ignored by git) for luau-lsp.
 

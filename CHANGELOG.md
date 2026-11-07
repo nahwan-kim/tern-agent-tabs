@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - the working pulse stops with Reduce Motion on, and Tern's drop and multi-pick highlights show over the active row's tint
 
 ### Features
+- the vertical tab list shows each tab's folder (the last part of its focused block's path, `~` for home) under its title, for remote hosts' tabs too
 - the vertical tab list marks an agent's row with a slim bar in its state color beside Tern's dot and tints the active tab in it; a working agent's dot pulses, and working agents now color their tab blue
 - each status-line count jumps to the next agent in its own state (palette `에이전트: … 에이전트로`), walking through all of them when pressed again
 - the look-later key does what `⌘L` does outside an agent (a browser's address field, a code view's or SQLite block's own `⌘L`), so `⌘L` can be remapped to it; presses within 400 ms count once, since a remapped key can arrive several times per press

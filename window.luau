@@ -134,12 +134,49 @@ local function paint(cx: WindowCx, snap: agents.Snapshot?, on: boolean)
 	save_painted(changes)
 end
 
+-- Each tab's folder under its title in the vertical tab list. Tern's row has no second line, no
+-- tab id and ignores `tern.chrome.tab_title`, but its icon's first chip (`.tn-dk-c.d0`, one per
+-- row) names a block of the tab in `data-pane`: a rule per block gives that chip's glyph layer the
+-- tab's folder, and `tabs.css` sets it under the title.
+local folders_css = ""
+
+local function css_string(s: string): string
+	local escaped = string.gsub(s, '[\\"]', "\\%0")
+	return '"' .. (string.gsub(escaped, "%c", " ")) .. '"'
+end
+
+local function set_folders(snap: agents.Snapshot)
+	local folder_of: { [number]: string } = {}
+	for _, t in snap.tabs do
+		local f = if type(t.cwd) == "string" then format.folder(t.cwd) else nil
+		if f then
+			folder_of[t.id] = f
+		end
+	end
+	local rules: { string } = {}
+	for id, p in snap.panes do
+		local f = if p.tab then folder_of[p.tab] else nil
+		if f then
+			local sel = '#sidebar .tn-vt .nav-row .tn-dk-c.d0[data-pane="' .. format.dom_id(id) .. '"] .tn-dk-g::after'
+			table.insert(rules, sel .. "{content:" .. css_string(f) .. "}")
+		end
+	end
+	-- Pane order is a map's: sorted, an unchanged set of folders gives the same sheet.
+	table.sort(rules)
+	local css = table.concat(rules, "\n")
+	if css ~= folders_css then
+		folders_css = css
+		tern.css("folders", css)
+	end
+end
+
 local function refresh(cx: WindowCx)
 	local snap = agents.snapshot(cx)
 	if not snap then
 		return
 	end
 	set_status(snap)
+	set_folders(snap)
 	if enabled() then
 		paint(cx, snap, true)
 	elseif next(painted()) ~= nil then
