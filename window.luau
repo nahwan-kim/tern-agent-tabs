@@ -12,7 +12,8 @@ local POLL_MS = 1000
 
 -- A tab takes the color of its most urgent agent: orange 답변 필요, red 실패, green 완료, blue 작업 중,
 -- then purple for one marked to look at later. `tabs.css` gives a row in one of these colors a
--- slim bar in it, tints the active row and pulses a working agent's dot.
+-- slim bar in it, tints the active row and pulses a working agent's dot. A mark to look at first
+-- leaves the color to the state and shows on the row's title and folder line instead.
 local COLOR: { [agents.State]: TabColor } = { waiting = "orange", failed = "red", done = "green", working = "blue" }
 local RANK: { [agents.State]: number } = { waiting = 1, failed = 2, done = 3, working = 4 }
 local LATER_COLOR: TabColor = "purple"
@@ -28,12 +29,15 @@ local function enabled(): boolean
 end
 
 local function set_status(snap: agents.Snapshot)
-	local key = snap.waiting .. ":" .. snap.failed .. ":" .. snap.done .. ":" .. snap.working .. ":" .. snap.later
+	local key = snap.urgent .. ":" .. snap.waiting .. ":" .. snap.failed .. ":" .. snap.done .. ":" .. snap.working .. ":" .. snap.later
 	if key == status_key then
 		return
 	end
 	status_key = key
 	local segs: { StatusSegment } = {}
+	if snap.urgent > 0 then
+		table.insert(segs, { text = "우선 " .. snap.urgent, icon = "flame", tone = "error", command = "plugin.agent-tabs.jump_urgent" })
+	end
 	if snap.waiting > 0 then
 		table.insert(segs, { text = "답변 " .. snap.waiting, icon = "help", tone = "warn", command = "plugin.agent-tabs.jump_waiting" })
 	end
@@ -137,7 +141,10 @@ end
 -- Each tab's folder under its title in the vertical tab list. Tern's row has no second line, no
 -- tab id and ignores `tern.chrome.tab_title`, but its icon's first chip (`.tn-dk-c.d0`, one per
 -- row) names a block of the tab in `data-pane`: a rule per block gives that chip's glyph layer the
--- tab's folder, and `tabs.css` sets it under the title.
+-- tab's folder, and `tabs.css` sets it under the title. A tab holding an agent marked to look at
+-- first gets "우선" before its folder, in `--bad`, and a ring in it around that chip (Tern's CSS has
+-- no `:has`, so nothing outside the chip can be reached; the ring also shows on rows whose icon
+-- has no glyph layer, which get no folder line).
 local folders_css = ""
 
 local function css_string(s: string): string
@@ -153,12 +160,23 @@ local function set_folders(snap: agents.Snapshot)
 			folder_of[t.id] = f
 		end
 	end
+	local urgent_tab: { [number]: boolean } = {}
+	for _, r in snap.rows do
+		if r.urgent and r.tab then
+			urgent_tab[r.tab] = true
+		end
+	end
 	local rules: { string } = {}
 	for id, p in snap.panes do
 		local f = if p.tab then folder_of[p.tab] else nil
-		if f then
-			local sel = '#sidebar .tn-vt .nav-row .tn-dk-c.d0[data-pane="' .. format.dom_id(id) .. '"] .tn-dk-g::after'
-			table.insert(rules, sel .. "{content:" .. css_string(f) .. "}")
+		local urgent = p.tab ~= nil and urgent_tab[p.tab] == true
+		local chip = '#sidebar .tn-vt .nav-row .tn-dk-c.d0[data-pane="' .. format.dom_id(id) .. '"]'
+		if urgent then
+			local text = if f then "우선 · " .. f else "우선"
+			table.insert(rules, chip .. " .tn-dk-g::after{content:" .. css_string(text) .. ";color:var(--bad)}")
+			table.insert(rules, chip .. "{border-radius:4px;box-shadow:0 0 0 1.5px var(--bad)}")
+		elseif f then
+			table.insert(rules, chip .. " .tn-dk-g::after{content:" .. css_string(f) .. "}")
 		end
 	end
 	-- Pane order is a map's: sorted, an unchanged set of folders gives the same sheet.
@@ -226,13 +244,18 @@ local function pick(cx: WindowCx, snap: agents.Snapshot)
 		cx:toast("info", "열린 에이전트가 없어요")
 		return
 	end
-	-- Marked for later first, then those needing you, then the rest in Tern's order.
+	-- Marked to look at first, then those needing you, then marked for later, then the rest in
+	-- Tern's order.
 	local pos: { [agents.Row]: number } = {}
 	for i, r in snap.rows do
 		pos[r] = i
 	end
 	local function rank(r: agents.Row): number
-		return if r.later then 0 else agents.attention_rank(r.state) or 9
+		local k = agents.attention_rank(r.state)
+		if r.urgent then
+			return (k or 4) / 10
+		end
+		return k or (if r.later then 4 else 9)
 	end
 	local ordered = table.clone(snap.rows)
 	table.sort(ordered, function(a, b)
@@ -247,8 +270,8 @@ local function pick(cx: WindowCx, snap: agents.Snapshot)
 		local where = if r.session then snap.sessions[r.session] else "숨긴 칸"
 		table.insert(items, {
 			label = r.title,
-			detail = (if r.later then "나중에 · " else "") .. WORD[r.state] .. " · " .. (where or ""),
-			icon = if r.later then "clock" else ICON[r.state],
+			detail = (if r.urgent then "우선 · " elseif r.later then "나중에 · " else "") .. WORD[r.state] .. " · " .. (where or ""),
+			icon = if r.urgent then "flame" elseif r.later then "clock" else ICON[r.state],
 			current = r.pane == snap.current,
 			pane = format.id(r.pane),
 		})
@@ -306,6 +329,8 @@ tern.command({
 -- One jump per state, for the status line's counts: each goes to the next agent in its state
 -- after the focused one, so pressing it again walks through all of them.
 local JUMPS: { { id: string, title: string, icon: string, none: string, want: (agents.Row) -> boolean } } = {
+	{ id = "jump_urgent", title = "우선 확인할 에이전트로", icon = "flame", none = "우선 확인할",
+		want = function(r) return r.urgent end },
 	{ id = "jump_waiting", title = "답변 기다리는 에이전트로", icon = "help", none = "답변 기다리는",
 		want = function(r) return r.state == "waiting" end },
 	{ id = "jump_failed", title = "실패한 에이전트로", icon = "x-circle", none = "실패한",
@@ -390,6 +415,39 @@ local function pass_through(cx: WindowCx, info: PaneInfo?): boolean
 	return ran
 end
 
+local MARK_TOAST: { [agents.Mark]: { on: string, off: string } } = {
+	later = { on = "나중에 확인으로 표시했어요", off = "나중에 표시를 지웠어요" },
+	urgent = { on = "우선 확인으로 표시했어요", off = "우선 표시를 지웠어요" },
+}
+
+-- Marks the focused agent with `kind`, or unmarks it.
+local function toggle_focused(cx: WindowCx, kind: agents.Mark)
+	local snap = agents.snapshot(cx)
+	local row = if snap then current_row(snap) else nil
+	if not row then
+		cx:toast("info", "에이전트 칸에서 실행해 주세요")
+		return
+	end
+	if agents.toggle_mark(row.pane, kind) then
+		cx:toast("success", MARK_TOAST[kind].on)
+	else
+		cx:toast("info", MARK_TOAST[kind].off)
+	end
+	schedule()
+end
+
+-- Tern binds ⌘U in SQLite blocks, which keeps a plugin off it; a `keybinds` entry in settings.json
+-- puts it on ⌘U after that view's action (README).
+tern.command({
+	id = "urgent",
+	title = "에이전트: 우선 확인 표시/해제",
+	icon = "flame",
+	keys = { "cmd+alt+shift+u" },
+	run = function(cx)
+		toggle_focused(cx, "urgent")
+	end,
+})
+
 -- A remapped key can arrive several times for one press; presses this close together count once,
 -- or a mark would toggle straight back.
 local LATER_DEBOUNCE_MS = 400
@@ -411,18 +469,7 @@ tern.command({
 		if not (info and info.kind == "agent") and pass_through(cx, info) then
 			return
 		end
-		local snap = agents.snapshot(cx)
-		local row = if snap then current_row(snap) else nil
-		if not row then
-			cx:toast("info", "에이전트 칸에서 실행해 주세요")
-			return
-		end
-		if agents.toggle_later(row.pane) then
-			cx:toast("success", "나중에 확인으로 표시했어요")
-		else
-			cx:toast("info", "나중에 표시를 지웠어요")
-		end
-		schedule()
+		toggle_focused(cx, "later")
 	end,
 })
 

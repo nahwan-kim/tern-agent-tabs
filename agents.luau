@@ -17,6 +17,9 @@ export type Row = {
 	state: State,
 	-- Marked by the user to look at later; stays until they unmark it or the agent closes.
 	later: boolean,
+	-- Marked by the user to look at first; stays until they unmark it or the agent closes. An agent
+	-- holds at most one of the two marks.
+	urgent: boolean,
 }
 
 export type Snapshot = {
@@ -34,6 +37,7 @@ export type Snapshot = {
 	done: number,
 	failed: number,
 	later: number,
+	urgent: number,
 	current: number?,
 }
 
@@ -128,19 +132,33 @@ function agents.attention_rank(state: State): number?
 	return ATTENTION[state]
 end
 
--- Agents marked to look at later, by pane id; kept in kv so a reload or restart keeps them.
-local function later_marks(): { [string]: boolean }
-	local m = tern.kv.get("later")
+-- The marks the user puts on agents, by pane id: "later" to look at later, "urgent" to look at
+-- first. Each kind is its own kv entry, so a reload or restart keeps them.
+export type Mark = "later" | "urgent"
+local MARKS: { Mark } = { "later", "urgent" }
+
+local function marks_of(kind: Mark): { [string]: boolean }
+	local m = tern.kv.get(kind)
 	return if type(m) == "table" then m :: any else {}
 end
 
--- Marks `pane` to look at later, or unmarks it; returns whether it is marked now.
-function agents.toggle_later(pane: number): boolean
-	local marks = later_marks()
+-- Marks `pane` with `kind`, or unmarks it; returns whether it is marked now. Marking takes the
+-- other mark off: an agent is not both to look at first and to look at later.
+function agents.toggle_mark(pane: number, kind: Mark): boolean
 	local id = format.id(pane)
+	local marks = marks_of(kind)
 	local on = not marks[id]
 	marks[id] = if on then true else nil
-	tern.kv.set("later", marks)
+	tern.kv.set(kind, marks)
+	if on then
+		for _, other in MARKS do
+			local om = marks_of(other)
+			if other ~= kind and om[id] then
+				om[id] = nil
+				tern.kv.set(other, om)
+			end
+		end
+	end
 	return on
 end
 
@@ -156,10 +174,12 @@ function agents.forget(pane: number)
 		unread[id] = nil
 		tern.kv.set("unread", unread)
 	end
-	local marks = later_marks()
-	if marks[id] then
-		marks[id] = nil
-		tern.kv.set("later", marks)
+	for _, kind in MARKS do
+		local marks = marks_of(kind)
+		if marks[id] then
+			marks[id] = nil
+			tern.kv.set(kind, marks)
+		end
 	end
 	known[pane] = nil
 	raw_prev[pane] = nil
@@ -279,7 +299,7 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 	end
 	local snap: Snapshot = {
 		rows = {}, sessions = {}, tabs = tabs, panes = panes, complete = complete,
-		waiting = 0, working = 0, done = 0, failed = 0, later = 0, current = focused,
+		waiting = 0, working = 0, done = 0, failed = 0, later = 0, urgent = 0, current = focused,
 	}
 	for _, s in cx.sessions:list() do
 		local host = hosts[s.host]
@@ -297,13 +317,15 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 	end
 
 	local unread = unread_map()
-	local marks = later_marks()
+	local later, urgent = marks_of("later"), marks_of("urgent")
 	for _, a in list do
 		local info = panes[a.pane]
 		if info then
 			local tab = info.tab
 			local state = derive(a.state, unread, a.pane)
-			local is_later = marks[format.id(a.pane)] == true
+			local id = format.id(a.pane)
+			local is_urgent = urgent[id] == true
+			local is_later = not is_urgent and later[id] == true
 			table.insert(snap.rows, {
 				pane = a.pane,
 				tab = tab,
@@ -311,8 +333,11 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 				title = if info.title ~= "" then info.title else "agent",
 				state = state,
 				later = is_later,
+				urgent = is_urgent,
 			})
-			if is_later then
+			if is_urgent then
+				snap.urgent += 1
+			elseif is_later then
 				snap.later += 1
 			end
 			if state == "waiting" then
@@ -344,22 +369,28 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 			end
 		end
 		if next(gone) then
-			local pruned_unread, pruned_marks = false, false
+			local pruned_unread = false
 			for id in gone do
 				if unread[id] then
 					unread[id] = nil
 					pruned_unread = true
 				end
-				if marks[id] then
-					marks[id] = nil
-					pruned_marks = true
-				end
 			end
 			if pruned_unread then
 				tern.kv.set("unread", unread)
 			end
-			if pruned_marks then
-				tern.kv.set("later", marks)
+			local by_kind: { [Mark]: { [string]: boolean } } = { later = later, urgent = urgent }
+			for kind, marks in by_kind do
+				local pruned = false
+				for id in gone do
+					if marks[id] then
+						marks[id] = nil
+						pruned = true
+					end
+				end
+				if pruned then
+					tern.kv.set(kind, marks)
+				end
 			end
 		end
 	end
@@ -393,10 +424,12 @@ local function next_after(snap: Snapshot, from: number?, rank: (Row) -> number?)
 	return best
 end
 
--- The next agent needing the user after `from`: waiting first, then failed, then finished.
+-- The next agent needing the user after `from`: those marked to look at first before the rest,
+-- and in each group waiting first, then failed, then finished.
 function agents.next_attention(snap: Snapshot, from: number?): Row?
 	return next_after(snap, from, function(r: Row): number?
-		return ATTENTION[r.state]
+		local k = ATTENTION[r.state]
+		return if k and not r.urgent then k + 3 else k
 	end)
 end
 

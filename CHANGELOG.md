@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-09
+
 ### Fixed
 - a finished turn's green no longer sticks after you read it when a second Tern window is open: windows share unread turns, and a window no longer prunes the colors and marks of tabs only another window shows (those colors then read as yours and never cleared)
 - with two windows open, a tab no longer loses its color to a window that still shows the color before the last change (working blue turning finished green): one of the plugin's colors on a tab it colored stays the plugin's, and windows no longer overwrite each other's color records
@@ -21,9 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Features
 - the vertical tab list shows each tab's folder (the last part of its focused block's path, `~` for home) under its title, for remote hosts' tabs too
+- `⌘⌥⇧U` (or `⌘U` through a `keybinds` entry, which leaves SQLite blocks their Underline) marks the focused agent 우선, to look at first: its tab keeps its state color and its icon gets a red ring and "우선" before its folder; `⌘⌥⇧A` and the picker take marked agents first, the status line counts them and its count jumps to them; an agent holds one of 우선 and 나중에 at most
 - the vertical tab list marks an agent's row with a slim bar in its state color beside Tern's dot and tints the active tab in it; a working agent's dot pulses, and working agents now color their tab blue
 - each status-line count jumps to the next agent in its own state (palette `에이전트: … 에이전트로`), walking through all of them when pressed again
 - the look-later key does what `⌘L` does outside an agent (a browser's address field, a code view's or SQLite block's own `⌘L`), so `⌘L` can be remapped to it; presses within 400 ms count once, since a remapped key can arrive several times per press
+
+### Changed
+- the picker lists agents marked 나중에 after those needing you instead of first
 
 ## [0.1.0] - 2026-11-05
 
