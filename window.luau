@@ -188,6 +188,30 @@ local function set_folders(snap: agents.Snapshot)
 	end
 end
 
+-- The vertical tab list's width. Tern has no setting or handle for it; its sheets size the list
+-- (and move the panes beside it) by `--vt-w` on `:root`, 236px, and a plugin sheet comes after
+-- them, so a `:root` rule here wins. Every window's VM shares the width; each installs it on load
+-- and again from `refresh` when another window changed it.
+local WIDTH_DEFAULT = 236
+local WIDTH_STEP = 40
+local WIDTH_MIN = 196
+local WIDTH_MAX = 476
+local width_applied: number? = nil
+
+local function sidebar_width(): number?
+	local w = tern.kv.get("sidebar_width")
+	return if type(w) == "number" then math.clamp(math.floor(w), WIDTH_MIN, WIDTH_MAX) else nil
+end
+
+local function apply_width()
+	local w = sidebar_width()
+	if w == width_applied then
+		return
+	end
+	width_applied = w
+	tern.css("width", if w then ":root{--vt-w:" .. w .. "px}" else "")
+end
+
 local function refresh(cx: WindowCx)
 	local snap = agents.snapshot(cx)
 	if not snap then
@@ -195,6 +219,7 @@ local function refresh(cx: WindowCx)
 	end
 	set_status(snap)
 	set_folders(snap)
+	apply_width()
 	if enabled() then
 		paint(cx, snap, true)
 	elseif next(painted()) ~= nil then
@@ -496,11 +521,43 @@ tern.command({
 	end,
 })
 
+local function set_width(cx: WindowCx, w: number?)
+	tern.kv.set("sidebar_width", if w and w ~= WIDTH_DEFAULT then w else nil)
+	apply_width()
+	cx:toast("info", "사이드바 너비 " .. (sidebar_width() or WIDTH_DEFAULT) .. "px")
+end
+
+local WIDTHS: { { id: string, title: string, icon: string, by: number? } } = {
+	{ id = "sidebar_wider", title = "사이드바: 넓히기", icon = "sidebar", by = WIDTH_STEP },
+	{ id = "sidebar_narrower", title = "사이드바: 좁히기", icon = "sidebar", by = -WIDTH_STEP },
+	{ id = "sidebar_reset", title = "사이드바: 기본 너비로", icon = "redo", by = nil },
+}
+
+for _, c in WIDTHS do
+	tern.command({
+		id = c.id,
+		title = c.title,
+		icon = c.icon,
+		available = function()
+			return not MOBILE
+		end,
+		run = function(cx)
+			if MOBILE then
+				return
+			end
+			local by = c.by
+			set_width(cx, if by then math.clamp((sidebar_width() or WIDTH_DEFAULT) + by, WIDTH_MIN, WIDTH_MAX) else nil)
+		end,
+	})
+end
+
 tern.chrome.status(function(_pane: StatusPaneInfo): { StatusSegment }?
 	return status_segments
 end)
 
 if not MOBILE then
+	apply_width()
+
 	tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
 		agents.note_state(ev.pane, ev.old, ev.new, cx.session:focused())
 		schedule()

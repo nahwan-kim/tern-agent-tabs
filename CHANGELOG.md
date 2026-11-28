@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Features
+- palette `사이드바: 넓히기`, `사이드바: 좁히기` and `사이드바: 기본 너비로` widen or narrow the vertical tab list by 40px (196–476px) or put back Tern's 236px, which Tern itself offers no way to change; the panes move over with it, and every window on the Mac keeps the same width
+
 ## [0.2.0] - 2026-11-09
 
 ### Fixed

@@ -49,6 +49,7 @@ block (`tabs.css` and a `folders` sheet it keeps up to date) and makes the rows 
 | `⌘U` (with the `keybinds` entry below) or `⌘⌥⇧U`, or palette `에이전트: 우선 확인 표시/해제` | Marks the focused agent to look at first, or unmarks it |
 | `⌘⌥⇧L`, or palette `에이전트: 나중에 확인 표시/해제` | Marks the focused agent to look at later, or unmarks it. Outside an agent it does what `⌘L` does there (a browser's address field, a code view's or SQLite block's own `⌘L`), so `⌘L` can be remapped to it (Karabiner). Presses within 400 ms count once |
 | Palette `에이전트: 탭 상태 색 끄기/켜기` | Removes the plugin's colors, or brings them back |
+| Palette `사이드바: 넓히기` / `사이드바: 좁히기` / `사이드바: 기본 너비로` | Widens or narrows the vertical tab list by 40px (196–476px), or puts back Tern's 236px. Tern has no setting or handle for it; the plugin sets Tern's `--vt-w`, the panes move over with it, and every window on this Mac takes the same width |
 
 Tern binds `⌘U` to Underline in SQLite blocks, and a default binding keeps a plugin's key off it, so the plugin's
 own key is `⌘⌥⇧U`. To mark with `⌘U`, add this to `keybinds` in `settings.json`; a SQLite block still underlines,
