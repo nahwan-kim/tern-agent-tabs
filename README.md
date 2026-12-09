@@ -32,9 +32,9 @@ The status line counts agents marked 우선, then those waiting, failed, finishe
 
 The plugin also offers an **에이전트** widget (palette › Edit widgets…, or `tern ctl widgets set … agent-tabs/agents`).
 It reads `확인 N` for the agents `⌘⌥⇧A` walks through (in red with a failure, orange with a question, else green),
-`우선 N` when only marks are left, else `에이전트 N`; a click runs that jump or the picker. Resting the pointer on it
-shows a card of every agent in the picker's order (32 at most), each row with `이동`, `우선` and `나중에` buttons
-that go to the agent or mark and unmark it.
+`우선 N` when only marks are left, else `에이전트 N`. A click on it, or resting the pointer on it, shows a card of
+every agent in the picker's order (32 at most), each row with `이동`, `우선` and `나중에` buttons that go to the
+agent or mark and unmark it.
 
 A tab color you set yourself is yours: the plugin only changes tabs that have no color, or one of its five colors
 on a tab it colored. Tab colors are session state, so other windows and the phone app show them too. The bar

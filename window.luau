@@ -109,26 +109,24 @@ local function set_widget(snap: agents.Snapshot)
 			},
 		})
 	end
-	-- The text counts the agents ⌘⌥⇧A walks through (waiting, failed, finished) and a click runs
-	-- it; with none, the agents marked 우선 and their jump; else every agent and the picker.
+	-- The text counts the agents ⌘⌥⇧A walks through (waiting, failed, finished); with none, the
+	-- agents marked 우선; else every agent. It has no `command`, so a click opens the card as
+	-- resting the pointer does (the status segments beside it jump on a click).
 	local need = snap.waiting + snap.failed + snap.done
-	local text, tone, command
+	local text, tone
 	if need > 0 then
 		text = "확인 " .. need
 		tone = if snap.failed > 0 then "error" elseif snap.waiting > 0 then "warn" else "ok"
-		command = "plugin.agent-tabs.attention"
 	elseif snap.urgent > 0 then
-		text, tone, command = "우선 " .. snap.urgent, "error", "plugin.agent-tabs.jump_urgent"
+		text, tone = "우선 " .. snap.urgent, "error"
 	else
 		text = "에이전트 " .. #snap.rows
 		tone = if snap.working > 0 then "accent" else "muted"
-		command = "plugin.agent-tabs.switch"
 	end
 	local view: WidgetView = {
 		text = text,
 		tone = tone,
 		title = if #snap.rows == 0 then "열린 에이전트가 없어요" else nil,
-		command = command,
 		card = if #card > 0 then card else nil,
 	}
 	local key = tern.json.encode(view)
