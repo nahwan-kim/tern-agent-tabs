@@ -20,6 +20,13 @@ local LATER_COLOR: TabColor = "purple"
 local LATER_RANK = 5
 local OUR_COLORS: { [string]: boolean } = { orange = true, red = true, green = true, blue = true, purple = true }
 
+local WORD: { [agents.State]: string } = {
+	waiting = "답변 필요", failed = "실패", done = "완료", working = "작업 중", idle = "대기", exited = "종료됨",
+}
+local ICON: { [agents.State]: string } = {
+	waiting = "help", failed = "x-circle", done = "check", working = "activity", idle = "app-omp", exited = "stop",
+}
+
 local scheduled = false
 local status_segments: { StatusSegment }? = nil
 local status_key = ""
@@ -57,6 +64,82 @@ local function set_status(snap: agents.Snapshot)
 	tern.chrome.refresh()
 end
 
+-- The `agents` widget (the user places it: palette › Edit widgets…): how many agents need you, in
+-- the tone of the most urgent, and a card listing every agent as the picker does, each with
+-- buttons to go to it and to mark it. `refresh` builds the view; `render` only hands it out, as a
+-- formatter must.
+local CARD_ROWS = 32
+local CARD_TEXT = 200
+local TONE: { [agents.State]: string } = { waiting = "warn", failed = "error", done = "ok", working = "accent" }
+local widget_view: WidgetView? = nil
+local widget_key = ""
+
+-- `s` cut to `n` characters, its last one an ellipsis when cut.
+local function clip(s: string, n: number): string
+	local len = utf8.len(s)
+	if not len then
+		return s:sub(1, n)
+	end
+	if len <= n then
+		return s
+	end
+	return s:sub(1, (utf8.offset(s, n) :: number) - 1) .. "…"
+end
+
+local function set_widget(snap: agents.Snapshot)
+	local card: { WidgetCardRow } = {}
+	for _, r in agents.ordered(snap) do
+		if #card == CARD_ROWS then
+			break
+		end
+		local where = if r.session then snap.sessions[r.session] else "숨긴 칸"
+		table.insert(card, {
+			id = format.id(r.pane),
+			-- The card is narrow and cuts a row's label short, so the state leads the text instead.
+			text = clip(
+				(if r.urgent then "우선 · " elseif r.later then "나중에 · " else "")
+					.. WORD[r.state] .. " · " .. r.title .. " · " .. (where or ""),
+				CARD_TEXT
+			),
+			tone = TONE[r.state] or "muted",
+			actions = {
+				{ id = "go", label = "이동" },
+				{ id = "urgent", label = if r.urgent then "우선 해제" else "우선" },
+				{ id = "later", label = if r.later then "나중에 해제" else "나중에" },
+			},
+		})
+	end
+	-- The text counts the agents ⌘⌥⇧A walks through (waiting, failed, finished) and a click runs
+	-- it; with none, the agents marked 우선 and their jump; else every agent and the picker.
+	local need = snap.waiting + snap.failed + snap.done
+	local text, tone, command
+	if need > 0 then
+		text = "확인 " .. need
+		tone = if snap.failed > 0 then "error" elseif snap.waiting > 0 then "warn" else "ok"
+		command = "plugin.agent-tabs.attention"
+	elseif snap.urgent > 0 then
+		text, tone, command = "우선 " .. snap.urgent, "error", "plugin.agent-tabs.jump_urgent"
+	else
+		text = "에이전트 " .. #snap.rows
+		tone = if snap.working > 0 then "accent" else "muted"
+		command = "plugin.agent-tabs.switch"
+	end
+	local view: WidgetView = {
+		text = text,
+		tone = tone,
+		title = if #snap.rows == 0 then "열린 에이전트가 없어요" else nil,
+		command = command,
+		card = if #card > 0 then card else nil,
+	}
+	local key = tern.json.encode(view)
+	if key == widget_key then
+		return
+	end
+	widget_key = key
+	widget_view = view
+	tern.chrome.refresh()
+end
+
 -- Colors this plugin set, by tab id. Every window's VM shares this map.
 local function painted(): { [string]: TabColor }
 	local p = tern.kv.get("painted")
@@ -80,7 +163,7 @@ local function save_painted(changes: { [string]: TabColor | false })
 	end
 	local m = painted()
 	for id, c in changes do
-		m[id] = if c == false then nil else c
+		m[id] = if c == false then nil :: any else c
 	end
 	tern.kv.set("painted", m)
 end
@@ -108,7 +191,8 @@ local function paint(cx: WindowCx, snap: agents.Snapshot?, on: boolean)
 	local mine = painted()
 	local changes: { [string]: TabColor | false } = {}
 	local seen: { [string]: boolean } = {}
-	for _, t in if snap then snap.tabs else cx.session:tabs() do
+	local tabs: { TabInfo } = if snap then snap.tabs else cx.session:tabs()
+	for _, t in tabs do
 		local id = format.id(t.id)
 		seen[id] = true
 		local cur = clean(t.color)
@@ -218,6 +302,9 @@ local function refresh(cx: WindowCx)
 		return
 	end
 	set_status(snap)
+	if not MOBILE then
+		set_widget(snap)
+	end
 	set_folders(snap)
 	apply_width()
 	if enabled() then
@@ -229,7 +316,9 @@ local function refresh(cx: WindowCx)
 end
 
 local function safe_refresh(cx: WindowCx)
-	local ok, err = pcall(refresh, cx)
+	local ok, err = pcall(function()
+		refresh(cx)
+	end)
 	if not ok then
 		tern.log.warn("refresh failed:", err)
 	end
@@ -257,41 +346,13 @@ local function go(cx: WindowCx, row: agents.Row)
 	schedule()
 end
 
-local WORD: { [agents.State]: string } = {
-	waiting = "답변 필요", failed = "실패", done = "완료", working = "작업 중", idle = "대기", exited = "종료됨",
-}
-local ICON: { [agents.State]: string } = {
-	waiting = "help", failed = "x-circle", done = "check", working = "activity", idle = "app-omp", exited = "stop",
-}
-
 local function pick(cx: WindowCx, snap: agents.Snapshot)
 	if #snap.rows == 0 then
 		cx:toast("info", "열린 에이전트가 없어요")
 		return
 	end
-	-- Marked to look at first, then those needing you, then marked for later, then the rest in
-	-- Tern's order.
-	local pos: { [agents.Row]: number } = {}
-	for i, r in snap.rows do
-		pos[r] = i
-	end
-	local function rank(r: agents.Row): number
-		local k = agents.attention_rank(r.state)
-		if r.urgent then
-			return (k or 4) / 10
-		end
-		return k or (if r.later then 4 else 9)
-	end
-	local ordered = table.clone(snap.rows)
-	table.sort(ordered, function(a, b)
-		local ra, rb = rank(a), rank(b)
-		if ra ~= rb then
-			return ra < rb
-		end
-		return pos[a] < pos[b]
-	end)
 	local items: { PickItem } = {}
-	for _, r in ordered do
+	for _, r in agents.ordered(snap) do
 		local where = if r.session then snap.sessions[r.session] else "숨긴 칸"
 		table.insert(items, {
 			label = r.title,
@@ -426,7 +487,8 @@ local function pass_through(cx: WindowCx, info: PaneInfo?): boolean
 		return false
 	end
 	local ran = false
-	for _, name in cx.actions:keys()[REMAPPED] or {} do
+	local names: { string } = cx.actions:keys()[REMAPPED] or {}
+	for _, name in names do
 		if string.sub(name, 1, #prefix) == prefix then
 			ran = true
 			local ok, err = pcall(function()
@@ -557,6 +619,54 @@ end)
 
 if not MOBILE then
 	apply_width()
+
+	tern.chrome.widget("agents", {
+		name = "에이전트",
+		description = "확인할 에이전트 수. 카드에서 에이전트로 가거나 우선·나중에로 표시합니다.",
+		icon = "app-omp",
+		render = function(_pane: StatusPaneInfo?): WidgetView?
+			return widget_view
+		end,
+	})
+
+	-- A button on the widget card: its row is the agent's pane id.
+	tern.on("widget_action", function(ev: WidgetActionEvent, cx: WindowCx): boolean?
+		if ev.widget ~= "agents" then
+			return nil
+		end
+		local snap = agents.snapshot(cx)
+		if not snap then
+			cx:toast("error", "에이전트 목록을 읽지 못했어요")
+			return true
+		end
+		local pane = tonumber(ev.row)
+		local row: agents.Row? = nil
+		for _, r in snap.rows do
+			if r.pane == pane then
+				row = r
+				break
+			end
+		end
+		if not row then
+			cx:toast("info", "그 에이전트는 이미 닫혔어요")
+		elseif ev.act == "go" then
+			go(cx, row)
+		elseif ev.act == "urgent" or ev.act == "later" then
+			local kind: agents.Mark = if ev.act == "urgent" then "urgent" else "later"
+			agents.toggle_mark(row.pane, kind)
+			schedule()
+		end
+		return true
+	end)
+
+	-- Before a reload replaces the plugin, or when it is turned off or removed: the tabs lose the
+	-- colors this VM gave them, so a removed plugin leaves none behind; after a reload the new VM
+	-- paints them again.
+	tern.on("unload", function(cx: WindowCx?)
+		if cx then
+			paint(cx, nil, false)
+		end
+	end)
 
 	tern.on("agent_state", function(ev: AgentStateEvent, cx: WindowCx)
 		agents.note_state(ev.pane, ev.old, ev.new, cx.session:focused())

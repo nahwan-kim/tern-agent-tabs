@@ -5,10 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-09
 
 ### Features
 - palette `사이드바: 넓히기`, `사이드바: 좁히기` and `사이드바: 기본 너비로` widen or narrow the vertical tab list by 40px (196–476px) or put back Tern's 236px, which Tern itself offers no way to change; the panes move over with it, and every window on the Mac keeps the same width
+- an `에이전트` widget for the widget bar (`agent-tabs/agents`): `확인 N` for the agents ⌘⌥⇧A walks through, `우선 N` when only marks are left, else `에이전트 N`, and a card listing every agent in the picker's order with `이동`, `우선` and `나중에` buttons
+
+### Fixed
+- turning the plugin off or removing it takes its colors off the tabs (Tern's `unload` event), so a removed plugin no longer leaves colored tabs behind
+
+### Changed
+- the picker and the widget card share one order (`agents.ordered`); a test (`test/agents.test.luau`) covers the agent model's turns, marks and orders, and the code type-checks cleanly with luau-lsp
 
 ## [0.2.0] - 2026-11-09
 

@@ -30,6 +30,12 @@ a red ring and its folder line reads "우선 · folder". An agent holds one mark
 나중에 off, and the other way round.
 The status line counts agents marked 우선, then those waiting, failed, finished, working and marked for later.
 
+The plugin also offers an **에이전트** widget (palette › Edit widgets…, or `tern ctl widgets set … agent-tabs/agents`).
+It reads `확인 N` for the agents `⌘⌥⇧A` walks through (in red with a failure, orange with a question, else green),
+`우선 N` when only marks are left, else `에이전트 N`; a click runs that jump or the picker. Resting the pointer on it
+shows a card of every agent in the picker's order (32 at most), each row with `이동`, `우선` and `나중에` buttons
+that go to the agent or mark and unmark it.
+
 A tab color you set yourself is yours: the plugin only changes tabs that have no color, or one of its five colors
 on a tab it colored. Tab colors are session state, so other windows and the phone app show them too. The bar
 goes by color, so a tab you color orange, red, green, blue or purple yourself gets it too.
@@ -76,8 +82,8 @@ Install it on one machine. Every window there shares the unread turns, the marks
 agent each window focuses, so a turn you read in one window stops showing in the others, and a window never
 drops another's colors.
 
-Before removing the plugin, run `에이전트: 탭 상태 색 끄기/켜기` once: Tern has no unload hook, so colors the
-plugin set otherwise stay on the tabs.
+Turning the plugin off or removing it takes its colors off the tabs it can see (Tern's `unload` event); a reload
+takes them off and paints them again at once. Tabs of a remote host that is away at that moment keep theirs.
 
 ## Files
 
@@ -88,7 +94,16 @@ plugin set otherwise stay on the tabs.
 | `format.luau` | Exact ids, block ids as Tern's markup writes them, folder names |
 | `tabs.css` | The vertical tab list's state bar, active tint, working pulse and folder line |
 
-For type checking, `tern plugin types .` writes `tern.d.luau` (ignored by git) for luau-lsp.
+## Develop
+
+```sh
+luau test/agents.test.luau -a "$(cat format.luau)" "$(cat agents.luau)"
+tern plugin types . && luau-lsp analyze --definitions=tern.d.luau --platform=standard agents.luau window.luau format.luau
+```
+
+`tern plugin types .` writes `tern.d.luau` (ignored by git) for the installed Tern's API. The test runs the agent
+model against a stand-in `tern`; `luau` keeps its globals read-only, so the test loads the modules from their
+sources.
 
 ## License
 

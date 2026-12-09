@@ -53,7 +53,7 @@ local function set_unread(pane: number, state: ("done" | "failed")?)
 	local m = unread_map()
 	local id = format.id(pane)
 	if m[id] ~= state then
-		m[id] = state
+		m[id] = state :: any
 		tern.kv.set("unread", m)
 	end
 end
@@ -135,7 +135,7 @@ end
 -- The marks the user puts on agents, by pane id: "later" to look at later, "urgent" to look at
 -- first. Each kind is its own kv entry, so a reload or restart keeps them.
 export type Mark = "later" | "urgent"
-local MARKS: { Mark } = { "later", "urgent" }
+local MARKS: { Mark } = { "later" :: Mark, "urgent" :: Mark }
 
 local function marks_of(kind: Mark): { [string]: boolean }
 	local m = tern.kv.get(kind)
@@ -148,10 +148,10 @@ function agents.toggle_mark(pane: number, kind: Mark): boolean
 	local id = format.id(pane)
 	local marks = marks_of(kind)
 	local on = not marks[id]
-	marks[id] = if on then true else nil
+	marks[id] = if on then true else nil :: any
 	tern.kv.set(kind, marks)
 	if on then
-		for _, other in MARKS do
+		for _, other: Mark in MARKS do
 			local om = marks_of(other)
 			if other ~= kind and om[id] then
 				om[id] = nil
@@ -174,7 +174,7 @@ function agents.forget(pane: number)
 		unread[id] = nil
 		tern.kv.set("unread", unread)
 	end
-	for _, kind in MARKS do
+	for _, kind: Mark in MARKS do
 		local marks = marks_of(kind)
 		if marks[id] then
 			marks[id] = nil
@@ -322,11 +322,11 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 		local info = panes[a.pane]
 		if info then
 			local tab = info.tab
-			local state = derive(a.state, unread, a.pane)
+			local state: State = derive(a.state, unread, a.pane)
 			local id = format.id(a.pane)
 			local is_urgent = urgent[id] == true
 			local is_later = not is_urgent and later[id] == true
-			table.insert(snap.rows, {
+			local row: Row = {
 				pane = a.pane,
 				tab = tab,
 				session = if tab then session_of[tab] else nil,
@@ -334,7 +334,8 @@ function agents.snapshot(cx: WindowCx): Snapshot?
 				state = state,
 				later = is_later,
 				urgent = is_urgent,
-			})
+			}
+			table.insert(snap.rows, row)
 			if is_urgent then
 				snap.urgent += 1
 			elseif is_later then
@@ -431,6 +432,32 @@ function agents.next_attention(snap: Snapshot, from: number?): Row?
 		local k = ATTENTION[r.state]
 		return if k and not r.urgent then k + 3 else k
 	end)
+end
+
+-- The rows in the order the picker and the widget card list them: marked to look at first, then
+-- those needing you (waiting, failed, finished), then marked for later, then the rest, each group
+-- in Tern's order.
+function agents.ordered(snap: Snapshot): { Row }
+	local pos: { [Row]: number } = {}
+	for i, r in snap.rows do
+		pos[r] = i
+	end
+	local function rank(r: Row): number
+		local k = ATTENTION[r.state]
+		if r.urgent then
+			return (k or 4) / 10
+		end
+		return k or (if r.later then 4 else 9)
+	end
+	local out = table.clone(snap.rows)
+	table.sort(out, function(a: Row, b: Row): boolean
+		local ra, rb = rank(a), rank(b)
+		if ra ~= rb then
+			return ra < rb
+		end
+		return pos[a] < pos[b]
+	end)
+	return out
 end
 
 -- The next agent after `from` that `want` picks.
