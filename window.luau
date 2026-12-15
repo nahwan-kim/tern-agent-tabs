@@ -230,16 +230,10 @@ local function css_string(s: string): string
 end
 
 local function set_folders(snap: agents.Snapshot)
-	local folder_of: { [number]: string } = {}
-	local split_count: { [number]: number } = {}
+	local labels: { [number]: { folder: string?, parents: string?, count: number } } = {}
 	for _, t in snap.tabs do
-		local folder = if type(t.cwd) == "string" then format.folder(t.cwd) else nil
-		if folder then
-			folder_of[t.id] = folder
-		end
-		if t.panes > 1 then
-			split_count[t.id] = t.panes
-		end
+		local folder, parents = format.folder(t.cwd or "")
+		labels[t.id] = { folder = folder, parents = parents, count = t.panes }
 	end
 	local urgent_tab: { [number]: boolean } = {}
 	for _, r in snap.rows do
@@ -249,18 +243,32 @@ local function set_folders(snap: agents.Snapshot)
 	end
 	local rules: { string } = {}
 	for id, p in snap.panes do
-		local subtitle = if p.tab then folder_of[p.tab] else nil
-		local count = if p.tab then split_count[p.tab] else nil
+		local label = p.tab and labels[p.tab]
+		if not label then
+			continue
+		end
+		local subtitle, parents = label.folder, label.parents
 		local urgent = p.tab ~= nil and urgent_tab[p.tab] == true
-		local row = "#sidebar .tn-vt .nav-row "
+		local row = "#sidebar .tn-vt .nav-row"
 		local chip = '.tn-dk-c.d0[data-pane="' .. format.dom_id(id) .. '"]'
+		-- Unlike the sidebar, the native hover card lists each split separately.
+		if p.cwd and p.cwd ~= "" then
+			local tip = ".tbc .tbc-pane:has(" .. chip .. ") .tbc-label::after"
+			table.insert(rules, tip .. "{content:" .. css_string(p.cwd) .. "}")
+		end
 		if urgent then
 			subtitle = if subtitle then "우선 · " .. subtitle else "우선"
-			table.insert(rules, row .. chip .. "{border-radius:4px;box-shadow:0 0 0 1.5px var(--bad)}")
+			table.insert(rules, row .. " " .. chip .. "{border-radius:4px;box-shadow:0 0 0 1.5px var(--bad)}")
 		end
-		local target = row .. ".tn-dk.row:has(> " .. chip .. ")"
-		if count then
-			table.insert(rules, target .. '::before{content:"◫ ' .. count .. '"}')
+		local tab = row .. ":has(> .tn-dk.row > " .. chip .. ")"
+		local target = tab .. " > .tn-dk.row"
+		if label.count > 1 then
+			table.insert(rules, target .. "{--split-lift:-8px}")
+			table.insert(rules, tab .. '::after{content:"◫ ' .. label.count .. '"}')
+		end
+		-- The urgent label already occupies the space before the folder name.
+		if parents and not urgent then
+			table.insert(rules, target .. "::before{content:" .. css_string(parents .. "/") .. "}")
 		end
 		if subtitle then
 			local color = if urgent then ";color:var(--bad)" else ""

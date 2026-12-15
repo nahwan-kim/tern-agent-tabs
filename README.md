@@ -2,9 +2,11 @@
 
 See which agents need you across local and remote sessions without leaving [Tern](https://stencil.so/tern)'s vertical tab list. Press `⌘⌥⇧A` to jump to the next one.
 
-<img src="images/sidebar.png" width="260" alt="Tern sidebar with two panes in Garden preview and one each in API checks and Release notes">
+<img src="images/sidebar.png" width="585" alt="Garden preview shows a two-pane badge below its icon, garden/apps/web below its title, and a full path for each pane in the hover card.">
 
-The second line shows the focused pane's folder (`~` for home). The **◫ 2** badge means Garden preview has two panes. Single-pane tabs have no badge.
+- **Pane count:** The **◫ 2** badge under the icon means Garden preview has two panes. Single-pane tabs have no badge.
+- **Focused folder:** The second line shows the focused pane's folder (`~` for home). Under `~/projects/<group>/<workspace>/`, it also shows up to two dimmed parent folders, never above the workspace. For example, `~/projects/demo/garden/apps/web` appears as `garden/apps/web` with **web** in brighter text.
+- **Full paths:** Hover over a tab to see each pane's full working directory. Long paths wrap, and remote panes show the path on the remote host.
 
 ## Install
 
@@ -79,10 +81,10 @@ Merge this binding into `settings.json`. SQLite blocks keep their built-in Under
 
 | File | Role |
 | --- | --- |
-| `window.luau` | Events, commands, tab painting, folder/split subtitles, status line, widget, picker |
+| `window.luau` | Events, commands, tab painting, pane counts, folder labels, hover paths, status line, widget, picker |
 | `agents.luau` | Agent state model, unread turns, `우선` and `나중에` marks |
 | `format.luau` | IDs, block IDs matching Tern's markup, folder formatting |
-| `tabs.css` | State bar, active tint, working pulse, and subtitle layout |
+| `tabs.css` | State bar, active tint, working pulse, sidebar icons, badges, folder labels and hover card layout |
 
 ## Development
 

@@ -92,38 +92,64 @@ html.tabs-v #widgetbar:not(.editing) .wg[data-widget='agent-tabs/next'] {
 	}
 }
 
-/* Align the subtitle with the title, leaving room for the dot and close button.
-   The icon stack is centered in the row and stays the same size for split tabs. */
+/* Reserve one column for the native icon stack and the split count below it. */
 #sidebar .tn-vt .nav-row {
-	height: 38px;
+	position: relative;
+	height: 42px;
+
+	.tn-dk.row {
+		display: flex;
+		align-items: center;
+		justify-content: flex-start;
+		--path-width: calc(var(--vt-w) - 102px);
+		flex: 0 0 26px;
+		width: 26px;
+		height: 26px;
+	}
+
+	.tn-dk.row .tn-dk-c {
+		margin-top: var(--split-lift, 0px);
+	}
+
+	/* Keep the SVG tile and its overlaid glyph on the same center, even on active rows. */
+	.tn-dk.row .tn-dk-c > svg.ico {
+		width: 100%;
+		height: 100%;
+	}
+
+	.tn-dk.row .tn-dk-g {
+		font-size: 14px;
+	}
 
 	/* The label stays a centered box; its bottom margin lifts its text 6px. */
 	.lbl {
 		margin-bottom: 12px;
 	}
 
-	.tn-dk.row::before,
-	.tn-dk.row::after {
+	&::after {
 		position: absolute;
-		top: calc(50% + 3px);
 		white-space: nowrap;
 		pointer-events: none;
-	}
-
-	/* Keep the count clear of Tern's keyboard hint, status dot and close button. */
-	.tn-dk.row::before {
-		left: calc(100% + var(--vt-w) - 129px);
-		width: 30px;
+		top: calc(50% + 6px);
+		left: 10px;
+		width: 26px;
 		text-align: center;
-		font: 600 11px/13px var(--sans);
-		color: var(--t2);
-		background: rgb(from var(--t2) r g b/12%);
+		font: 700 11px/13px var(--sans);
+		color: var(--t1);
+		background: rgb(from var(--t1) r g b/16%);
 		border-radius: 4px;
 	}
 
+	/* The native chips are absolute. Let the two text runs share the space below
+	   the title without making the icon column itself wider. */
+	.tn-dk.row::before,
 	.tn-dk.row::after {
+		position: relative;
 		left: calc(100% + 9px);
-		width: calc(var(--vt-w) - 84px);
+		top: 9.5px;
+		min-width: 0;
+		white-space: nowrap;
+		pointer-events: none;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		text-align: left;
@@ -131,7 +157,28 @@ html.tabs-v #widgetbar:not(.editing) .wg[data-widget='agent-tabs/next'] {
 		color: var(--t3);
 	}
 
-	.tn-dk.row:has(> .tn-dk-c.d1)::after {
-		width: calc(var(--vt-w) - 144px);
+	.tn-dk.row::before {
+		-stencil-ellipsis-at: middle;
+	}
+
+	.tn-dk.row::after {
+		flex-shrink: 0;
+		max-width: var(--path-width);
+		margin-right: calc(100% - var(--path-width));
+		color: var(--t1);
+	}
+}
+
+/* Show the original working directory in Tern's tab hover card, not the short breadcrumb. */
+.tbc .tbc-pane {
+	height: auto;
+
+	.tbc-label::after {
+		display: block;
+		margin-top: 2px;
+		font: 12px/16px var(--mono);
+		color: var(--t2);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 }

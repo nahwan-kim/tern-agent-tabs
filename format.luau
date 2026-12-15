@@ -10,15 +10,23 @@ end
 
 -- The folder a path ends in, for a tab's second line: a home directory is "~", the root "/".
 -- Nil for an unknown path.
-function format.folder(path: string): string?
-	local trimmed = string.gsub(path, "[/\\]+$", "")
+-- Return the current folder and up to two parents inside ~/projects/<group>/<workspace>.
+-- Outside that layout only show the current folder, never an unrelated ancestor.
+function format.folder(path: string): (string?, string?)
+	local normalized = string.gsub(path, "/+", "/")
+	local trimmed = string.gsub(normalized, "[/\\]+$", "")
 	if trimmed == "" then
-		return if path ~= "" then "/" else nil
+		return (if path ~= "" then "/" else nil), nil
 	end
 	if trimmed == "~" or string.find(trimmed, "^/Users/[^/]+$") or string.find(trimmed, "^/home/[^/]+$") then
-		return "~"
+		return "~", nil
 	end
-	return string.match(trimmed, "[^/\\]+$")
+	local homePath = string.match(trimmed, "^/Users/[^/]+/(.+)$")
+		or string.match(trimmed, "^/home/[^/]+/(.+)$")
+		or string.match(trimmed, "^~/(.+)$")
+	local parents = homePath and string.match(homePath, "^projects/[^/]+/(.+)/[^/]+$")
+	local prefix = parents and (string.match(parents, "[^/]+/[^/]+$") or parents)
+	return string.match(trimmed, "[^/\\]+$"), prefix
 end
 
 local LIMB = 10 ^ 7
