@@ -1,3 +1,47 @@
+/* Use the free titlebar space above vertical tabs; keep the bar editable. */
+html.tabs-v #widgetbar:not(.editing):has(.wg[data-widget='agent-tabs/prev'], .wg[data-widget='agent-tabs/next']) {
+	z-index: 31;
+	overflow: visible;
+	left: 0;
+	padding-left: calc(var(--vt-room) + 16px);
+}
+
+html.tabs-v #widgetbar:not(.editing) .wg[data-widget='agent-tabs/prev'],
+html.tabs-v #widgetbar:not(.editing) .wg[data-widget='agent-tabs/next'] {
+	position: absolute;
+	--nav-left: 84px;
+	--nav-width: 28px;
+	bottom: calc(100vh - 32px);
+	left: var(--nav-left);
+	box-sizing: border-box;
+	width: var(--nav-width);
+	height: 24px;
+	padding: 0;
+	gap: 0;
+	margin: 0;
+	border-radius: 6px;
+	justify-content: center;
+	-webkit-app-region: no-drag;
+
+	.wg-ico svg {
+		width: 16px;
+		height: 16px;
+	}
+
+	&[data-widget='agent-tabs/next'] {
+		left: calc(var(--nav-left) + var(--nav-width) + 2px);
+	}
+
+	&:hover {
+		box-shadow: none;
+		background: var(--l1);
+	}
+
+	&[data-tone='muted'] {
+		color: var(--t4);
+	}
+}
+
 /* Agent states in the vertical tab list. A tab's color (data-tc on its row) is the plugin's state
    color. The row keeps Tern's own look and its colored dot, and gets a slim bar in that color; the
    active row is tinted in it, and a working agent's dot pulses, beside Tern's own shimmering

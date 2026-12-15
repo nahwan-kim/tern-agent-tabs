@@ -300,8 +300,59 @@ local function apply_width()
 	tern.css("width", if w then ":root{--vt-w:" .. w .. "px}" else "")
 end
 
+-- One trail per window, including ordinary terminals and individual splits.
+local trail: { number } = {}
+local cursor = 0
+local pane_session: { [number]: number } = {}
+
+local function visit(pane: number?)
+	if not pane or trail[cursor] == pane then
+		return
+	end
+	for i = #trail, cursor + 1, -1 do
+		trail[i] = nil
+	end
+	table.insert(trail, pane)
+	if #trail > 200 then
+		table.remove(trail, 1)
+	end
+	cursor = #trail
+end
+
+local function destination(step: number): number?
+	for i = cursor + step, if step < 0 then 1 else #trail, step do
+		if pane_session[trail[i]] and trail[i] ~= trail[cursor] then
+			return i
+		end
+	end
+	return nil
+end
+
+-- A reconnect can interrupt the agent list without affecting local panes.
+local function sync_history(cx: WindowCx, snap: agents.Snapshot?)
+	local back, forward = destination(-1), destination(1)
+	local sessions: { [number]: number } = {}
+	local tabs: { TabInfo } = if snap then snap.tabs else cx.session:tabs()
+	for _, tab in tabs do
+		sessions[tab.id] = tab.session
+	end
+	table.clear(pane_session)
+	local panes: { [number]: PaneInfo } = if snap then snap.panes else cx.session:panes()
+	for _, pane in panes do
+		if type(pane.tab) == "number" then
+			pane_session[pane.pane] = sessions[pane.tab]
+		end
+	end
+	local before = trail[cursor]
+	visit(if snap then snap.current else cx.session:focused())
+	if before ~= trail[cursor] or back ~= destination(-1) or forward ~= destination(1) then
+		tern.chrome.refresh()
+	end
+end
+
 local function refresh(cx: WindowCx)
 	local snap = agents.snapshot(cx)
+	sync_history(cx, snap)
 	if not snap then
 		return
 	end
@@ -341,13 +392,28 @@ local function schedule()
 	end)
 end
 
-local function go(cx: WindowCx, row: agents.Row)
-	if row.session and cx.sessions:current().id ~= row.session then
-		cx.sessions:switch(row.session)
+local function focus_pane(cx: WindowCx, pane: number, session: number?)
+	if session and cx.sessions:current().id ~= session then
+		cx.sessions:switch(session)
 	end
-	cx.layout:focus(row.pane)
-	agents.note_focus(row.pane)
+	cx.layout:focus(pane)
+	agents.note_focus(pane)
 	schedule()
+end
+
+local function go(cx: WindowCx, row: agents.Row)
+	focus_pane(cx, row.pane, row.session)
+end
+
+local function navigate(cx: WindowCx, step: number)
+	sync_history(cx, nil)
+	local index = destination(step)
+	if index then
+		local pane = trail[index]
+		cursor = index
+		focus_pane(cx, pane, pane_session[pane])
+		tern.chrome.refresh()
+	end
 end
 
 local function pick(cx: WindowCx, snap: agents.Snapshot)
@@ -624,6 +690,33 @@ end)
 if not MOBILE then
 	apply_width()
 
+	for _, nav in {
+		{ id = "prev", icon = "arrow-left", title = "포커스 기록: 이전 칸으로", step = -1 },
+		{ id = "next", icon = "arrow-right", title = "포커스 기록: 다음 칸으로", step = 1 },
+	} do
+		tern.command({
+			id = nav.id,
+			title = nav.title,
+			run = function(cx)
+				navigate(cx, nav.step)
+			end,
+		})
+		tern.chrome.widget(nav.id, {
+			name = nav.title,
+			icon = nav.icon,
+			description = nav.title,
+			render = function(_pane: StatusPaneInfo?): WidgetView?
+				local available = destination(nav.step) ~= nil
+				return {
+					text = "",
+					title = nav.title,
+					tone = if available then "accent" else "muted",
+					command = if available then "plugin.agent-tabs." .. nav.id else nil,
+				}
+			end,
+		})
+	end
+
 	tern.chrome.widget("agents", {
 		name = "에이전트",
 		description = "확인할 에이전트 수. 카드에서 에이전트로 가거나 우선·나중에로 표시합니다.",
@@ -697,13 +790,22 @@ if not MOBILE then
 		schedule()
 	end)
 
-	for _, name in { "focus", "tab_created", "pane_created", "title", "session_ended" } do
+	tern.on("focus", function(ev: FocusEvent, cx: WindowCx)
+		if ev.pane == cx.session:focused() then
+			visit(ev.pane)
+			tern.chrome.refresh()
+		end
+		schedule()
+	end)
+
+	for _, name in { "tab_created", "pane_created", "title", "session_ended" } do
 		tern.on(name, function(_ev: any, _cx: WindowCx)
 			schedule()
 		end)
 	end
 
-	tern.on("window_start", function(_cx: WindowCx)
+	tern.on("window_start", function(cx: WindowCx)
+		visit(cx.session:focused())
 		schedule()
 	end)
 
