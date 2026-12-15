@@ -2,7 +2,7 @@
 
 See which agents need you across local and remote sessions without leaving [Tern](https://stencil.so/tern)'s vertical tab list. Press `⌘⌥⇧A` to jump to the next one.
 
-<img src="images/sidebar.png" width="585" alt="Garden preview shows a two-pane badge below its icon, garden/apps/web below its title, and a full path for each pane in the hover card.">
+<img src="images/sidebar.png" width="585" alt="A gold star and tinted row mark API checks as a priority. Garden preview shows a two-pane badge, garden/apps/web and both panes’ full paths on hover.">
 
 - **Pane count:** The **◫ 2** badge under the icon means Garden preview has two panes. Single-pane tabs have no badge.
 - **Focused folder:** The second line shows the focused pane's folder (`~` for home). Under `~/projects/<group>/<workspace>/`, it also shows up to two dimmed parent folders, never above the workspace. For example, `~/projects/demo/garden/apps/web` appears as `garden/apps/web` with **web** in brighter text.
