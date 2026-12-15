@@ -38,7 +38,7 @@ Each tab takes the color of its most urgent agent. The sidebar adds a matching b
 | None | — | Idle and already seen, or exited |
 
 - **Unread persistence:** `완료` and `실패` remain until you focus that agent. A turn ending on an agent focused in another window counts as read even if that window is behind others. Work shorter than 2 seconds (such as omp titling a session after a turn) does not count as a turn.
-- **Marks (`우선` and `나중에`):** Both persist until unmarked or the agent closes; focusing or parking the agent does not clear them. An agent can hold at most one mark—marking `우선` clears `나중에`, and vice versa. `우선` keeps the tab's state color while adding a red icon ring and `우선 · folder` below the title.
+- **Marks (`우선` and `나중에`):** Both persist until unmarked or the agent closes; focusing or parking the agent does not clear them. An agent can hold at most one mark—marking `우선` clears `나중에`, and vice versa. `우선` adds a gold star to the icon and a subtle gold background to the row. The state bar and dot keep their colors, and the title and path keep their full width.
 
 Parked agents have no tab to color, but stay in the counts, jumps and picker.
 

@@ -256,23 +256,22 @@ local function set_folders(snap: agents.Snapshot)
 			local tip = ".tbc .tbc-pane:has(" .. chip .. ") .tbc-label::after"
 			table.insert(rules, tip .. "{content:" .. css_string(p.cwd) .. "}")
 		end
-		if urgent then
-			subtitle = if subtitle then "우선 · " .. subtitle else "우선"
-			table.insert(rules, row .. " " .. chip .. "{border-radius:4px;box-shadow:0 0 0 1.5px var(--bad)}")
-		end
 		local tab = row .. ":has(> .tn-dk.row > " .. chip .. ")"
 		local target = tab .. " > .tn-dk.row"
+		if urgent then
+			table.insert(rules, tab .. ' .lbl{--priority-star:"★";margin-left:-19px;padding-left:19px}')
+			table.insert(rules, tab .. ':not(.drop):not(.picked){background:rgb(236 169 25 / 12%)}')
+			table.insert(rules, tab .. '.on:not(.drop):not(.picked){background:rgb(236 169 25 / 23%)}')
+		end
 		if label.count > 1 then
 			table.insert(rules, target .. "{--split-lift:-8px}")
 			table.insert(rules, tab .. '::after{content:"◫ ' .. label.count .. '"}')
 		end
-		-- The urgent label already occupies the space before the folder name.
-		if parents and not urgent then
+		if parents then
 			table.insert(rules, target .. "::before{content:" .. css_string(parents .. "/") .. "}")
 		end
 		if subtitle then
-			local color = if urgent then ";color:var(--bad)" else ""
-			table.insert(rules, target .. "::after{content:" .. css_string(subtitle) .. color .. "}")
+			table.insert(rules, target .. "::after{content:" .. css_string(subtitle) .. "}")
 		end
 	end
 	-- Pane order is a map's: sorted, an unchanged set of folders gives the same sheet.
