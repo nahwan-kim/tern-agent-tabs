@@ -48,12 +48,8 @@
 	}
 }
 
-/* Each tab's folder under its title. Tern's row has one line, so window.luau gives the glyph layer
-   of the first chip of a tab's icon (`.tn-dk-g`; Tern's own ::before and ::after on the chip are its
-   working gloss and state dot) its folder as content, and here the row grows (over `#sidebar`'s
-   30px), its title moves up and the folder sits under it in Tern's subtitle look (`.tt .sub`). The
-   glyph layer covers the chip, which is centered in the row: `left` reaches the title's start,
-   `width` stops before the row's dot and close button. */
+/* Align the subtitle with the title, leaving room for the dot and close button.
+   The icon stack is centered in the row and stays the same size for split tabs. */
 #sidebar .tn-vt .nav-row {
 	height: 38px;
 
@@ -62,17 +58,36 @@
 		margin-bottom: 12px;
 	}
 
-	.tn-dk-c.d0 .tn-dk-g::after {
+	.tn-dk.row::before,
+	.tn-dk.row::after {
 		position: absolute;
-		left: calc(100% + 11.5px);
 		top: calc(50% + 3px);
+		white-space: nowrap;
+		pointer-events: none;
+	}
+
+	/* Keep the count clear of Tern's keyboard hint, status dot and close button. */
+	.tn-dk.row::before {
+		left: calc(100% + var(--vt-w) - 129px);
+		width: 30px;
+		text-align: center;
+		font: 600 11px/13px var(--sans);
+		color: var(--t2);
+		background: rgb(from var(--t2) r g b/12%);
+		border-radius: 4px;
+	}
+
+	.tn-dk.row::after {
+		left: calc(100% + 9px);
 		width: calc(var(--vt-w) - 84px);
 		overflow: hidden;
 		text-overflow: ellipsis;
-		white-space: nowrap;
 		text-align: left;
 		font: 11px/13px var(--mono);
 		color: var(--t3);
-		pointer-events: none;
+	}
+
+	.tn-dk.row:has(> .tn-dk-c.d1)::after {
+		width: calc(var(--vt-w) - 144px);
 	}
 }

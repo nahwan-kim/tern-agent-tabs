@@ -220,13 +220,8 @@ local function paint(cx: WindowCx, snap: agents.Snapshot?, on: boolean)
 	save_painted(changes)
 end
 
--- Each tab's folder under its title in the vertical tab list. Tern's row has no second line, no
--- tab id and ignores `tern.chrome.tab_title`, but its icon's first chip (`.tn-dk-c.d0`, one per
--- row) names a block of the tab in `data-pane`: a rule per block gives that chip's glyph layer the
--- tab's folder, and `tabs.css` sets it under the title. A tab holding an agent marked to look at
--- first gets "우선" before its folder, in `--bad`, and a ring in it around that chip (Tern's CSS has
--- no `:has`, so nothing outside the chip can be reached; the ring also shows on rows whose icon
--- has no glyph layer, which get no folder line).
+-- Anchor the subtitle on the icon stack: its first chip identifies the tab by pane,
+-- but only some chips have a glyph layer, and SVG icons cannot render generated text.
 local folders_css = ""
 
 local function css_string(s: string): string
@@ -236,10 +231,14 @@ end
 
 local function set_folders(snap: agents.Snapshot)
 	local folder_of: { [number]: string } = {}
+	local split_count: { [number]: number } = {}
 	for _, t in snap.tabs do
-		local f = if type(t.cwd) == "string" then format.folder(t.cwd) else nil
-		if f then
-			folder_of[t.id] = f
+		local folder = if type(t.cwd) == "string" then format.folder(t.cwd) else nil
+		if folder then
+			folder_of[t.id] = folder
+		end
+		if t.panes > 1 then
+			split_count[t.id] = t.panes
 		end
 	end
 	local urgent_tab: { [number]: boolean } = {}
@@ -250,15 +249,22 @@ local function set_folders(snap: agents.Snapshot)
 	end
 	local rules: { string } = {}
 	for id, p in snap.panes do
-		local f = if p.tab then folder_of[p.tab] else nil
+		local subtitle = if p.tab then folder_of[p.tab] else nil
+		local count = if p.tab then split_count[p.tab] else nil
 		local urgent = p.tab ~= nil and urgent_tab[p.tab] == true
-		local chip = '#sidebar .tn-vt .nav-row .tn-dk-c.d0[data-pane="' .. format.dom_id(id) .. '"]'
+		local row = "#sidebar .tn-vt .nav-row "
+		local chip = '.tn-dk-c.d0[data-pane="' .. format.dom_id(id) .. '"]'
 		if urgent then
-			local text = if f then "우선 · " .. f else "우선"
-			table.insert(rules, chip .. " .tn-dk-g::after{content:" .. css_string(text) .. ";color:var(--bad)}")
-			table.insert(rules, chip .. "{border-radius:4px;box-shadow:0 0 0 1.5px var(--bad)}")
-		elseif f then
-			table.insert(rules, chip .. " .tn-dk-g::after{content:" .. css_string(f) .. "}")
+			subtitle = if subtitle then "우선 · " .. subtitle else "우선"
+			table.insert(rules, row .. chip .. "{border-radius:4px;box-shadow:0 0 0 1.5px var(--bad)}")
+		end
+		local target = row .. ".tn-dk.row:has(> " .. chip .. ")"
+		if count then
+			table.insert(rules, target .. '::before{content:"◫ ' .. count .. '"}')
+		end
+		if subtitle then
+			local color = if urgent then ";color:var(--bad)" else ""
+			table.insert(rules, target .. "::after{content:" .. css_string(subtitle) .. color .. "}")
 		end
 	end
 	-- Pane order is a map's: sorted, an unchanged set of folders gives the same sheet.
