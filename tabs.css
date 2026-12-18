@@ -92,6 +92,21 @@ html.tabs-v #widgetbar:not(.editing) .wg[data-widget='agent-tabs/next'] {
 	}
 }
 
+/* Separate hosts without competing with the selected tab or agent colors. */
+#sidebar .tn-vt > .tn-vt-host ~ .tn-vt-host {
+	position: relative;
+	margin-top: 20px;
+
+	&::before {
+		content: '';
+		position: absolute;
+		inset: -12px 0 auto;
+		height: 1px;
+		background: rgb(from var(--t1) r g b/22%);
+		pointer-events: none;
+	}
+}
+
 /* Reserve one column for the native icon stack and the split count below it. */
 #sidebar .tn-vt .nav-row {
 	position: relative;
