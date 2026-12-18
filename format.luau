@@ -46,17 +46,16 @@ local function mul_add(limbs: { number }, m: number, a: number)
 end
 
 -- A block's id as Tern's window markup writes it (`data-pane`). There a remote host's block has its
--- full 64-bit id: the host's slot in the top byte over the id on that host (a 32-bit generation over
--- a 32-bit counter). Luau numbers are doubles, so a plugin gets that id packed into 53 bits: bit 52
--- set, the slot in bits 44-51, the generation in bits 24-43, the counter in bits 0-23. Tern
--- documents neither form; this layout is read off live ids. A local block's id is the same in both.
+-- full 64-bit id: a host byte, 24 generation bits and a 32-bit counter. Tern 0.9.58
+-- packs remote ids below 2^53 for Luau. The shifts below are inferred from live ids.
+-- Only copy the generation bits that fit below the host byte in the markup.
 function format.dom_id(n: number): string
 	if n < 2 ^ 52 then
 		return format.id(n)
 	end
-	local slot = math.floor(n / 2 ^ 44) % 256
-	local generation = math.floor(n / 2 ^ 24) % 2 ^ 20
-	local counter = n % 2 ^ 24
+	local slot = math.floor(n / 2 ^ 46) % 2 ^ 6
+	local generation = math.floor(n / 2 ^ 20) % 2 ^ 24
+	local counter = n % 2 ^ 20
 	-- slot * 2^56 + generation * 2^32 + counter is past a double's exact range.
 	local limbs: { number } = {}
 	mul_add(limbs, 1, slot * 2 ^ 24 + generation)
