@@ -154,8 +154,8 @@ local order = {}
 for _, r in agents.ordered(snap) do
 	table.insert(order, r.pane)
 end
--- 우선 first, then waiting, failed, finished, then 나중에, then the rest in Tern's order.
-eq("picker order", table.concat(order, ","), "14,16,13,12,15,11")
+-- 우선 first, then waiting, failed, finished, then the rest, with 나중에 last.
+eq("picker order", table.concat(order, ","), "14,16,13,12,11,15")
 
 -- ⌘⌥⇧A goes to agents needing you, waiting first; a 우선 mark alone (14, idle) is not a need.
 eq("next attention", (agents.next_attention(snap, 11) :: any).pane, 16)

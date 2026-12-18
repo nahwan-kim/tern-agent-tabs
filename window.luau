@@ -357,6 +357,36 @@ local function sync_history(cx: WindowCx, snap: agents.Snapshot?)
 	end
 end
 
+-- Move from the back so each move leaves earlier positions valid. A split tab
+-- stays up if any of its agents still belongs in the main list.
+local function order_later(cx: WindowCx, snap: agents.Snapshot)
+	if snap.later == 0 then
+		return
+	end
+	local later: { [number]: boolean } = {}
+	for _, r in snap.rows do
+		if r.tab then
+			later[r.tab] = r.later and later[r.tab] ~= false
+		end
+	end
+	local last: { [number]: number } = {}
+	local deferred: { TabInfo } = {}
+	for _, t in snap.tabs do
+		last[t.session] = math.max(last[t.session] or 0, t.position)
+		if later[t.id] then
+			table.insert(deferred, t)
+		end
+	end
+	table.sort(deferred, function(a: TabInfo, b: TabInfo) return a.position > b.position end)
+	for _, t in deferred do
+		local target = last[t.session]
+		if t.position ~= target then
+			cx.layout:order_tab(t.id, target)
+		end
+		last[t.session] = target - 1
+	end
+end
+
 local function refresh(cx: WindowCx)
 	local snap = agents.snapshot(cx)
 	sync_history(cx, snap)
@@ -366,6 +396,7 @@ local function refresh(cx: WindowCx)
 	set_status(snap)
 	if not MOBILE then
 		set_widget(snap)
+		order_later(cx, snap)
 	end
 	set_folders(snap)
 	apply_width()
@@ -805,7 +836,24 @@ if not MOBILE then
 		schedule()
 	end)
 
-	for _, name in { "tab_created", "pane_created", "title", "session_ended" } do
+	-- Tern inserts after the active tab. Append once, then let the normal
+	-- refresh keep the session's later tabs below the new one.
+	tern.on("tab_created", function(ev: TabEvent, cx: WindowCx)
+		schedule()
+		local created: TabInfo? = nil
+		local last: { [number]: number } = {}
+		for _, t in cx.session:tabs() do
+			last[t.session] = math.max(last[t.session] or 0, t.position)
+			if t.id == ev.tab then
+				created = t
+			end
+		end
+		if created and created.position < last[created.session] then
+			cx.layout:order_tab(created.id, last[created.session])
+		end
+	end)
+
+	for _, name in { "pane_created", "title", "session_ended" } do
 		tern.on(name, function(_ev: any, _cx: WindowCx)
 			schedule()
 		end)

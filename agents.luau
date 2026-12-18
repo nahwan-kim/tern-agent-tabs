@@ -435,7 +435,7 @@ function agents.next_attention(snap: Snapshot, from: number?): Row?
 end
 
 -- The rows in the order the picker and the widget card list them: marked to look at first, then
--- those needing you (waiting, failed, finished), then marked for later, then the rest, each group
+-- those needing you (waiting, failed, finished), then the rest, with later marks last, each group
 -- in Tern's order.
 function agents.ordered(snap: Snapshot): { Row }
 	local pos: { [Row]: number } = {}
@@ -447,7 +447,7 @@ function agents.ordered(snap: Snapshot): { Row }
 		if r.urgent then
 			return (k or 4) / 10
 		end
-		return k or (if r.later then 4 else 9)
+		return if r.later then 5 else (k or 4)
 	end
 	local out = table.clone(snap.rows)
 	table.sort(out, function(a: Row, b: Row): boolean
