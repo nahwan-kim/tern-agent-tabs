@@ -836,21 +836,10 @@ if not MOBILE then
 		schedule()
 	end)
 
-	-- Tern inserts after the active tab. Append once, then let the normal
-	-- refresh keep the session's later tabs below the new one.
+	-- Override Tern's insertion after the active tab only at creation time.
 	tern.on("tab_created", function(ev: TabEvent, cx: WindowCx)
 		schedule()
-		local created: TabInfo? = nil
-		local last: { [number]: number } = {}
-		for _, t in cx.session:tabs() do
-			last[t.session] = math.max(last[t.session] or 0, t.position)
-			if t.id == ev.tab then
-				created = t
-			end
-		end
-		if created and created.position < last[created.session] then
-			cx.layout:order_tab(created.id, last[created.session])
-		end
+		cx.layout:order_tab(ev.tab, 1)
 	end)
 
 	for _, name in { "pane_created", "title", "session_ended" } do
